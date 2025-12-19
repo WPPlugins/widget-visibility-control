@@ -1,0 +1,111 @@
+<?php
+/**
+ * Plugin Name: Widget Visibility Control
+ * Plugin URI: https://servicios.ayudawp.com
+ * Description: Control which widgets appear on specific pages, posts, categories, tags, and more. Supports both classic widgets and block widgets. Compatible with Jetpack Widget Visibility settings.
+ * Version: 1.0.0
+ * Author: Fernando Tellado
+ * Author URI: https://ayudawp.com
+ * License: GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: widget-visibility-control
+ * Requires at least: 5.8
+ * Requires PHP: 7.4
+ * Tested up to: 6.9
+ *
+ * @package ayudawp/widget-visibility-control
+ */
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'AYUDAWP_WVC_VERSION', '1.0.0' );
+define( 'AYUDAWP_WVC_PLUGIN_FILE', __FILE__ );
+define( 'AYUDAWP_WVC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'AYUDAWP_WVC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+define( 'AYUDAWP_WVC_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
+
+// Option names.
+define( 'AYUDAWP_WVC_CONDITIONS_OPTION', 'ayudawp_wvc_conditions' );
+define( 'AYUDAWP_WVC_SETTINGS_OPTION', 'ayudawp_wvc_settings' );
+define( 'AYUDAWP_WVC_MIGRATED_OPTION', 'ayudawp_wvc_migrated' );
+
+// Load core files.
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-data-manager.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-widget-conditions.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-jetpack-migrator.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-block-editor.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-settings.php';
+
+/**
+ * Plugin activation.
+ *
+ * @since 1.0.0
+ * @return void
+ */
+function ayudawp_wvc_activate() {
+	// Run migration from Jetpack/legacy data if not already done.
+	if ( ! get_option( AYUDAWP_WVC_MIGRATED_OPTION ) ) {
+		AyudaWP_WVC_Data_Manager::migrate_from_legacy();
+		update_option( AYUDAWP_WVC_MIGRATED_OPTION, array(
+			'version'   => AYUDAWP_WVC_VERSION,
+			'timestamp' => time(),
+		) );
+	}
+
+	// Initialize default settings.
+	if ( ! get_option( AYUDAWP_WVC_SETTINGS_OPTION ) ) {
+		update_option( AYUDAWP_WVC_SETTINGS_OPTION, array(
+			'keep_legacy_data' => true,
+		) );
+	}
+}
+register_activation_hook( __FILE__, 'ayudawp_wvc_activate' );
+
+/**
+ * Plugin deactivation.
+ *
+ * @since 1.0.0
+ * @return void
+ */
+function ayudawp_wvc_deactivate() {
+	// Nothing to do on deactivation.
+	// Data is preserved for potential reactivation.
+}
+register_deactivation_hook( __FILE__, 'ayudawp_wvc_deactivate' );
+
+/**
+ * Initialize the plugin.
+ *
+ * @since 1.0.0
+ * @return void
+ */
+function ayudawp_wvc_init() {
+	AyudaWP_Widget_Conditions::init();
+
+	if ( is_admin() ) {
+		AyudaWP_Jetpack_Migrator::init();
+		AyudaWP_WVC_Settings::init();
+	}
+}
+add_action( 'plugins_loaded', 'ayudawp_wvc_init' );
+
+/**
+ * Add settings link to plugins page.
+ *
+ * @since 1.0.0
+ * @param array $links Plugin action links.
+ * @return array Modified links.
+ */
+function ayudawp_wvc_plugin_action_links( $links ) {
+	$settings_link = sprintf(
+		'<a href="%s">%s</a>',
+		esc_url( admin_url( 'themes.php?page=widget-visibility-control' ) ),
+		esc_html__( 'Settings', 'widget-visibility-control' )
+	);
+	array_unshift( $links, $settings_link );
+	return $links;
+}
+add_filter( 'plugin_action_links_' . AYUDAWP_WVC_PLUGIN_BASENAME, 'ayudawp_wvc_plugin_action_links' );

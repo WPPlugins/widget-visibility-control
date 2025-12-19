@@ -1,0 +1,299 @@
+/**
+ * Widget Visibility Control - Classic Widgets
+ *
+ * @package ayudawp/widget-visibility-control
+ */
+
+/* ==========================================================================
+   Base Styles
+   ========================================================================== */
+
+.widget-conditional-hide {
+	display: none !important;
+}
+
+.widget-conditional {
+	margin-bottom: 12px;
+	margin-top: 10px;
+}
+
+.widget-conditional .widget-conditional-inner {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	padding: 12px 10px;
+	overflow: hidden;
+}
+
+.widget-conditional .condition-top {
+	margin-bottom: 10px;
+}
+
+.widget-conditional .condition-top select {
+	width: auto;
+}
+
+/* ==========================================================================
+   Conditions Container
+   ========================================================================== */
+
+.widget-conditional .conditions {
+	margin-bottom: 12px;
+}
+
+.widget-conditional .conditions::after {
+	content: "";
+	display: table;
+	clear: both;
+}
+
+/* ==========================================================================
+   Individual Condition Row
+   ========================================================================== */
+
+.widget-conditional .condition {
+	position: relative;
+	padding: 10px;
+	margin-bottom: 8px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 2px;
+	min-height: 40px;
+}
+
+.widget-conditional .condition::after {
+	content: "";
+	display: table;
+	clear: both;
+}
+
+.widget-conditional .condition .selection {
+	margin-right: 60px;
+}
+
+.widget-conditional .condition .selection.alignleft {
+	float: none;
+	margin-left: 0;
+}
+
+.widget-conditional .condition select {
+	width: auto;
+	min-width: 100px;
+	max-width: 150px;
+	vertical-align: middle;
+}
+
+.widget-conditional .conditions-rule-has-children {
+	display: block;
+	margin-top: 8px;
+}
+
+.widget-conditional .conditions-rule-has-children label {
+	font-size: 12px;
+	color: #50575e;
+}
+
+/* ==========================================================================
+   Condition Controls (Add/Delete buttons)
+   ========================================================================== */
+
+.widget-conditional .condition-control {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.widget-conditional .condition-control .condition-conjunction,
+.widget-conditional .condition-control .condition-intersection {
+	font-size: 12px;
+	color: #646970;
+}
+
+.widget-conditional .condition:last-child .condition-conjunction,
+.widget-conditional .condition:last-child .condition-intersection {
+	display: none;
+}
+
+.widget-conditional.conjunction .condition-intersection {
+	display: none;
+}
+
+.widget-conditional.intersection .condition-conjunction {
+	display: none;
+}
+
+.widget-conditional .condition-control .actions {
+	display: flex;
+	gap: 2px;
+}
+
+.widget-conditional .condition-control .actions.alignright {
+	float: none;
+}
+
+.widget-conditional .condition-control a.dashicons {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	text-decoration: none;
+	border-radius: 2px;
+	font-family: dashicons;
+	font-size: 16px;
+	line-height: 1;
+}
+
+.widget-conditional .condition-control a.dashicons:hover {
+	background-color: #f0f0f1;
+}
+
+.widget-conditional .condition-control a.dashicons .screen-reader-text {
+	clip: rect(1px, 1px, 1px, 1px);
+	position: absolute;
+	height: 1px;
+	width: 1px;
+	overflow: hidden;
+}
+
+.widget-conditional .condition-control .delete-condition {
+	color: #d63638;
+}
+
+.widget-conditional .condition-control .delete-condition:hover {
+	color: #b32d2e;
+	background-color: #fcf0f1;
+}
+
+.widget-conditional .condition-control .add-condition {
+	color: #2271b1;
+}
+
+.widget-conditional .condition-control .add-condition:hover {
+	color: #135e96;
+	background-color: #f0f7fc;
+}
+
+/* ==========================================================================
+   Match All Conditions
+   ========================================================================== */
+
+.widget-conditional .conditions:last-child {
+	margin-bottom: 0;
+}
+
+.widget-conditional .conditions:last-child .condition-top {
+	margin-bottom: 0;
+	padding-top: 8px;
+	border-top: 1px solid #dcdcde;
+}
+
+.widget-conditional .conditions-match-all {
+	margin-right: 6px;
+}
+
+/* ==========================================================================
+   Visibility Button
+   ========================================================================== */
+
+.wp-core-ui .button.display-options {
+	margin-right: 5px;
+}
+
+.wp-core-ui .button.display-options:hover {
+	text-decoration: none;
+}
+
+.wp-core-ui .button.display-options.active {
+	background: #2271b1;
+	border-color: #2271b1;
+	color: #fff;
+}
+
+/* ==========================================================================
+   Classic Widgets Screen
+   ========================================================================== */
+
+.widget-liquid-right .widget.expanded {
+	overflow: visible;
+}
+
+/* ==========================================================================
+   Customizer
+   ========================================================================== */
+
+.wp-customizer .expanded .widget-conditional .widget-conditional-inner {
+	width: 98%;
+	box-sizing: border-box;
+}
+
+.wp-customizer .widget-conditional select {
+	min-width: 0;
+	max-width: none;
+	height: auto;
+}
+
+/* ==========================================================================
+   Block Editor - Legacy Widgets
+   ========================================================================== */
+
+.wp-block-legacy-widget__edit-form .widget-conditional {
+	margin-top: 15px;
+}
+
+.wp-block-legacy-widget__edit-form .widget-conditional .widget-conditional-inner {
+	font-size: 13px;
+}
+
+.wp-block-legacy-widget__edit-form .widget-conditional select {
+	display: inline-block;
+	width: auto;
+	min-width: 80px;
+	max-width: 140px;
+	background-color: #fff;
+	font-size: 13px;
+	line-height: 1.5;
+	padding: 4px 24px 4px 8px;
+}
+
+.wp-block-legacy-widget__edit-form .widget-conditional select:disabled {
+	color: #a7aaad;
+	border-color: #dcdcde;
+	background-color: #f6f7f7;
+}
+
+/* Ensure dashicons font is used in block editor */
+.wp-block-legacy-widget__edit-form .widget-conditional a.dashicons {
+	font-family: dashicons;
+}
+
+.wp-block-legacy-widget__edit-form .widget-conditional a.dashicons-no::before {
+	content: "\f158";
+}
+
+.wp-block-legacy-widget__edit-form .widget-conditional a.dashicons-plus::before {
+	content: "\f132";
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+
+@media screen and (max-width: 782px) {
+	.widget-conditional .condition .selection {
+		margin-right: 0;
+		margin-bottom: 40px;
+	}
+	
+	.widget-conditional .condition-control {
+		position: static;
+		margin-top: 10px;
+		justify-content: flex-end;
+	}
+	
+	.widget-conditional .condition select {
+		max-width: 100%;
+	}
+}

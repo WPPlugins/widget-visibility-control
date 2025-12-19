@@ -1,0 +1,83 @@
+/**
+ * Widget Visibility Control - Block Editor
+ *
+ * @package ayudawp/widget-visibility-control
+ */
+
+.wvc-wrapper .components-base-control,
+.wvc-rule .components-base-control {
+	margin-bottom: 12px;
+}
+
+.wvc-rule {
+	padding: 12px;
+	border: 1px solid #dcdcde;
+	display: flex;
+	flex-direction: column;
+	margin-bottom: 12px;
+	background: #f6f7f7;
+	border-radius: 2px;
+}
+
+.wvc-rule-major,
+.wvc-rule-minor {
+	display: flex;
+	justify-content: stretch;
+	align-items: center;
+}
+
+.wvc-rule-minor {
+	margin-top: 8px;
+}
+
+.wvc-if,
+.wvc-is {
+	margin-right: 8px;
+	width: 16px;
+	flex-shrink: 0;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.wvc-select {
+	flex: 1;
+}
+
+.wvc-select .components-input-control__container {
+	position: relative;
+}
+
+.wvc-show-hide {
+	margin-bottom: 12px;
+}
+
+.components-button.wvc-add-new-rule {
+	display: block;
+	margin-top: 8px;
+}
+
+.wvc-delete-rule {
+	margin-top: 8px;
+	text-align: right;
+}
+
+.wvc-delete-rule .components-button.is-secondary {
+	color: #d63638;
+	border-color: #d63638;
+}
+
+.wvc-delete-rule .components-button.is-secondary:hover {
+	color: #b32d2e;
+	border-color: #b32d2e;
+	background: #f6f7f7;
+}
+
+.wvc-match-all {
+	margin-top: 12px;
+	margin-bottom: 12px;
+}
+
+.wvc-select select option:disabled {
+	font-weight: 600;
+	color: #1e1e1e;
+}
