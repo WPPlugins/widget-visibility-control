@@ -9,6 +9,18 @@
 ( function() {
 	'use strict';
 
+	// Verify all required dependencies are available.
+	if ( typeof wp === 'undefined' ||
+		typeof wp.element === 'undefined' ||
+		typeof wp.blockEditor === 'undefined' ||
+		typeof wp.components === 'undefined' ||
+		typeof wp.compose === 'undefined' ||
+		typeof wp.data === 'undefined' ||
+		typeof wp.hooks === 'undefined' ||
+		typeof wp.i18n === 'undefined' ) {
+		return;
+	}
+
 	var el = wp.element.createElement;
 	var Fragment = wp.element.Fragment;
 	var useCallback = wp.element.useCallback;

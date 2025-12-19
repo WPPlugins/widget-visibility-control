@@ -68,14 +68,19 @@ class AyudaWP_Widget_Conditions {
 			$add_html_to_form      = false;
 			$handle_widget_updates = false;
 
+			// Customizer ALWAYS uses classic widget interface, regardless of block editor setting.
 			$is_customizer            = 'customize.php' === $pagenow || is_customize_preview();
 			$using_classic_experience = ! wp_use_widgets_block_editor();
 
-			if ( $using_classic_experience &&
-				( $is_customizer || 'widgets.php' === $pagenow ||
-					( 'admin-ajax.php' === $pagenow && isset( $_POST['action'] ) && 'save-widget' === sanitize_text_field( wp_unslash( $_POST['action'] ) ) ) // phpcs:ignore WordPress.Security.NonceVerification.Missing
-				)
-			) {
+			// Classic AJAX save from Customizer.
+			$is_ajax_save = 'admin-ajax.php' === $pagenow && isset( $_POST['action'] ) && 'save-widget' === sanitize_text_field( wp_unslash( $_POST['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+			// Customizer ALWAYS uses classic interface (fix for block editor active).
+			if ( $is_customizer || $is_ajax_save ) {
+				$add_html_to_form      = true;
+				$handle_widget_updates = true;
+			} elseif ( $using_classic_experience && 'widgets.php' === $pagenow ) {
+				// Classic Widgets plugin or theme without block editor support.
 				$add_html_to_form      = true;
 				$handle_widget_updates = true;
 			} else {
@@ -138,6 +143,11 @@ class AyudaWP_Widget_Conditions {
 	public static function admin_enqueue_scripts( $hook_suffix ) {
 		// Only load on widgets screen.
 		if ( 'widgets.php' !== $hook_suffix ) {
+			return;
+		}
+
+		// Skip if using block-based widget editor (handled by class-block-editor.php).
+		if ( wp_use_widgets_block_editor() ) {
 			return;
 		}
 

@@ -4,7 +4,7 @@ Tags: widget, visibility, jetpack, conditional, blocks
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,45 +12,45 @@ Lightweight widget visibility control. Show or hide widgets on specific pages, p
 
 == Description ==
 
-Widget Visibility Control lets you decide exactly where each widget appears on your site. Show widgets only on specific pages, hide them for logged-out users, display different content for different categories — all without writing a single line of code.
+Widget Visibility Control lets you decide exactly where each widget appears on your site. Show widgets only on specific pages, hide them for logged-out users, display different content for different categories - all without writing a single line of code.
 
 = Why Choose This Plugin? =
 
-* **Lightweight** — Focused functionality without unnecessary features
-* **All features included** — No premium version required
-* **Jetpack Compatible** — Migrate from Jetpack Widget Visibility without reconfiguring anything
-* **Independent Storage** — Your rules are stored separately, safe from Jetpack changes
-* **Block Editor Ready** — Works with both classic widgets and block-based widgets
-* **Privacy Focused** — No external connections, no tracking, no data collection
+* **Lightweight** - Focused functionality without unnecessary features
+* **All features included** - No premium version required
+* **Jetpack Compatible** - Migrate from Jetpack Widget Visibility without reconfiguring anything
+* **Independent Storage** - Your rules are stored separately, safe from Jetpack changes
+* **Block Editor Ready** - Works with both classic widgets and block-based widgets
+* **Privacy Focused** - No external connections, no tracking, no data collection
 
 = Coming from Jetpack? =
 
 If you've been using Jetpack just for widget visibility and want to reduce your site's load, this plugin can help:
 
-* **No configuration needed** — Your existing visibility rules are automatically imported on activation
-* **Same familiar interface** — The visibility panel works as you're used to
-* **Keep or clean legacy data** — Choose to maintain Jetpack compatibility or clean up completely
-* **No disruption** — Your widgets will continue working as before
+* **No configuration needed** - Your existing visibility rules are automatically imported on activation
+* **Same familiar interface** - The visibility panel works as you're used to
+* **Keep or clean legacy data** - Choose to maintain Jetpack compatibility or clean up completely
+* **No disruption** - Your widgets will continue working as before
 
 = Looking for Widget Visibility for the First Time? =
 
 This plugin gives you control over where your widgets appear:
 
-* **Page targeting** — Show widgets on the front page, blog page, specific pages, or 404 error page
-* **Content targeting** — Display widgets only on certain categories, tags, or custom taxonomies
-* **User targeting** — Show different widgets to logged-in users vs. visitors
-* **Role-based display** — Target specific user roles (administrators, editors, subscribers, etc.)
-* **Author pages** — Control visibility on author archive pages
-* **Date archives** — Target daily, monthly, or yearly archives
-* **Post type support** — Works with custom post types and their archives
+* **Page targeting** - Show widgets on the front page, blog page, specific pages, or 404 error page
+* **Content targeting** - Display widgets only on certain categories, tags, or custom taxonomies
+* **User targeting** - Show different widgets to logged-in users vs. visitors
+* **Role-based display** - Target specific user roles (administrators, editors, subscribers, etc.)
+* **Author pages** - Control visibility on author archive pages
+* **Date archives** - Target daily, monthly, or yearly archives
+* **Post type support** - Works with custom post types and their archives
 
 = Multiple Conditions =
 
 Create sophisticated visibility rules by combining multiple conditions:
 
-* Use **OR logic** — Show if ANY condition matches
-* Use **AND logic** — Show only if ALL conditions match
-* Mix and match — Create exactly the rules you need
+* Use **OR logic** - Show if ANY condition matches
+* Use **AND logic** - Show only if ALL conditions match
+* Mix and match - Create exactly the rules you need
 
 = Built for Performance =
 
@@ -63,22 +63,42 @@ Create sophisticated visibility rules by combining multiple conditions:
 * Follows WordPress Coding Standards
 * Fully translatable with complete i18n support
 * Action and filter hooks for customization
-* Clean uninstall — removes only its own data
+* Clean uninstall - removes only its own data
 
 == Installation ==
 
 1. Upload the `widget-visibility-control` folder to `/wp-content/plugins/`
 2. Activate the plugin through the 'Plugins' menu in WordPress
-3. Go to Appearance → Widgets and click the "Visibility" button on any widget
-4. Configure your visibility rules and save
+3. Configure visibility rules for your widgets (see "Where to find visibility settings" below)
 
-**Coming from Jetpack?** Your existing visibility rules will be automatically imported. Visit Appearance → Widget Visibility to review your imported data.
+= Where to find visibility settings =
+
+The location of visibility settings depends on your widget editing interface:
+
+**In Appearance > Widgets (block editor):**
+When using native block widgets, select any block in a widget area, then look in the right sidebar under **Advanced > Visibility**. Here you can add rules to show or hide the block.
+
+**In Appearance > Widgets (with Classic Widgets plugin):**
+If you have the Classic Widgets plugin active, click the **"Visibility"** button that appears below each widget's settings.
+
+**In Appearance > Customize > Widgets:**
+The Customizer always uses the classic interface. Click the **"Visibility"** button below each widget's settings to configure rules.
+
+**Legacy Widgets in block editor:**
+When you add a Legacy Widget block, expand the widget settings and you'll find the **"Visibility"** button in the classic interface within the block.
+
+**Coming from Jetpack?** Your existing visibility rules will be automatically imported. Visit Appearance > Widget Visibility to review your imported data.
 
 == Frequently Asked Questions ==
 
 = Does this work with the block-based widget editor? =
 
-Yes! Widget Visibility Control works with both the classic widget editor and the block-based widget editor introduced in WordPress 5.8.
+Yes! Widget Visibility Control works with all widget editing interfaces:
+
+* **Block-based widgets** (Appearance > Widgets): Visibility settings appear in the block's Advanced panel in the right sidebar.
+* **Legacy Widgets** in the block editor: The classic "Visibility" button appears within the legacy widget interface.
+* **Classic Widgets plugin**: If you prefer the traditional widget interface, the "Visibility" button appears below each widget.
+* **Customizer** (Appearance > Customize > Widgets): Always uses the classic "Visibility" button interface.
 
 = I'm using Jetpack. Will my visibility rules be preserved? =
 
@@ -106,7 +126,9 @@ No. This plugin works completely standalone without any external connections or 
 
 = Does this work with full site editing (FSE) themes? =
 
-This plugin is designed for classic widgets. If you're using a full site editing theme, widgets are typically managed through the Site Editor using blocks instead.
+This plugin is designed for widget areas (sidebars, footers, etc.). Full Site Editing themes typically don't use traditional widget areas - instead, they manage all content through the Site Editor using template parts and blocks.
+
+If your FSE theme includes widget areas, the plugin will work in those areas. If you need conditional visibility for blocks in FSE templates, you would need a different solution designed for the Site Editor.
 
 == Screenshots ==
 
@@ -116,6 +138,12 @@ This plugin is designed for classic widgets. If you're using a full site editing
 4. Settings page with data management options
 
 == Changelog ==
+
+= 1.0.1 =
+* Fixed: Customizer visibility button not appearing when block editor was active
+* Fixed: Suppressed harmless wp-editor dependency notice on widgets screen
+* Improved: Customizer now works independently of block editor settings
+* Improved: Better separation between classic and block editor interfaces
 
 = 1.0.0 =
 * Initial release
@@ -129,6 +157,9 @@ This plugin is designed for classic widgets. If you're using a full site editing
 * Complete internationalization
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+Fixes visibility button not appearing in Customizer. Recommended update for all users.
 
 = 1.0.0 =
 Initial release. If migrating from Jetpack, your visibility rules will be automatically imported.

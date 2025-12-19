@@ -3,7 +3,7 @@
  * Plugin Name: Widget Visibility Control
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Control which widgets appear on specific pages, posts, categories, tags, and more. Supports both classic widgets and block widgets. Compatible with Jetpack Widget Visibility settings.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'AYUDAWP_WVC_VERSION', '1.0.0' );
+define( 'AYUDAWP_WVC_VERSION', '1.0.1' );
 define( 'AYUDAWP_WVC_PLUGIN_FILE', __FILE__ );
 define( 'AYUDAWP_WVC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AYUDAWP_WVC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -31,6 +31,27 @@ define( 'AYUDAWP_WVC_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 define( 'AYUDAWP_WVC_CONDITIONS_OPTION', 'ayudawp_wvc_conditions' );
 define( 'AYUDAWP_WVC_SETTINGS_OPTION', 'ayudawp_wvc_settings' );
 define( 'AYUDAWP_WVC_MIGRATED_OPTION', 'ayudawp_wvc_migrated' );
+
+/**
+ * Suppress the wp-editor dependency notice.
+ *
+ * WordPress core triggers a "doing_it_wrong" notice when wp-block-editor
+ * is enqueued because it depends on wp-editor. This is a known core issue
+ * and not a plugin error.
+ *
+ * @since 1.0.1
+ * @param bool   $trigger       Whether to trigger the error.
+ * @param string $function_name The function that triggered the error.
+ * @param string $message       The error message.
+ * @return bool Whether to trigger the error.
+ */
+function ayudawp_wvc_suppress_wp_editor_notice( $trigger, $function_name, $message ) {
+	if ( false !== strpos( $message, 'wp-editor' ) ) {
+		return false;
+	}
+	return $trigger;
+}
+add_filter( 'doing_it_wrong_trigger_error', 'ayudawp_wvc_suppress_wp_editor_notice', 10, 3 );
 
 // Load core files.
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-data-manager.php';
