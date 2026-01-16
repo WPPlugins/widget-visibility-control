@@ -81,3 +81,118 @@
 	font-weight: 600;
 	color: #1e1e1e;
 }
+
+/* ==========================================================================
+   Schedule Section - Block Editor
+   ========================================================================== */
+
+.wvc-schedule {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid #dcdcde;
+}
+
+.wvc-schedule-header {
+	font-weight: 600;
+	font-size: 11px;
+	text-transform: uppercase;
+	color: #1e1e1e;
+	margin-bottom: 12px;
+}
+
+.wvc-schedule-action {
+	margin-bottom: 12px;
+}
+
+.wvc-schedule-dates {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	padding: 12px;
+	border-radius: 2px;
+}
+
+.wvc-schedule-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+
+.wvc-schedule-row:last-child {
+	margin-bottom: 0;
+}
+
+.wvc-schedule-label {
+	font-size: 12px;
+	color: #50575e;
+	width: 40px;
+	flex-shrink: 0;
+}
+
+.wvc-schedule-day,
+.wvc-schedule-month,
+.wvc-schedule-year,
+.wvc-schedule-hour,
+.wvc-schedule-minute {
+	flex: 0 0 auto;
+}
+
+.wvc-schedule-day .components-input-control__container,
+.wvc-schedule-month .components-input-control__container,
+.wvc-schedule-year .components-input-control__container,
+.wvc-schedule-hour .components-input-control__container,
+.wvc-schedule-minute .components-input-control__container {
+	width: auto;
+	min-width: 50px;
+}
+
+.wvc-schedule-month .components-input-control__container {
+	min-width: 60px;
+}
+
+.wvc-schedule-year .components-input-control__container {
+	min-width: 70px;
+}
+
+.wvc-schedule-at,
+.wvc-schedule-colon {
+	font-size: 12px;
+	color: #50575e;
+	padding: 0 2px;
+}
+
+/* Schedule - No End Date */
+.wvc-schedule-no-end-date {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid #dcdcde;
+}
+
+.wvc-schedule-no-end-label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: #1e1e1e;
+	cursor: pointer;
+}
+
+.wvc-schedule-no-end-label input[type="checkbox"] {
+	margin: 0;
+	width: 16px;
+	height: 16px;
+}
+
+.wvc-schedule-row-to {
+	transition: opacity 0.2s ease;
+}
+
+.wvc-schedule-row-disabled {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+.wvc-schedule-row-disabled .components-select-control__input {
+	background-color: #f6f7f7;
+}

@@ -333,4 +333,53 @@
 		initWidgetConditions( $widget );
 	} );
 
+	// Schedule action change - show/hide date fields.
+	$( document ).on( 'change', 'select.schedule-action-select', function() {
+		var $select = $( this );
+		var $scheduleSection = $select.closest( '.conditions-schedule' );
+		var $scheduleDates = $scheduleSection.find( '.schedule-dates' );
+
+		if ( '' === $select.val() ) {
+			$scheduleDates.hide();
+		} else {
+			$scheduleDates.show();
+		}
+	} );
+
+	/**
+	 * Apply no end date checkbox state to To row.
+	 */
+	function applyNoEndDateState( $checkbox ) {
+		var $widget = $checkbox.closest( '.widget, .wp-block-legacy-widget__edit-form, .widget-conditional' );
+		var $toRow = $widget.find( '.schedule-row-to' );
+		var $toSelects = $toRow.find( 'select' );
+
+		if ( $checkbox.is( ':checked' ) ) {
+			$toRow.addClass( 'schedule-row-disabled' );
+			$toSelects.prop( 'disabled', true );
+		} else {
+			$toRow.removeClass( 'schedule-row-disabled' );
+			$toSelects.prop( 'disabled', false );
+		}
+	}
+
+	// No end date checkbox - toggle To row disabled state.
+	$( document ).on( 'change', 'input.schedule-no-end-checkbox', function() {
+		applyNoEndDateState( $( this ) );
+	} );
+
+	// Initialize no end date checkbox state on page load.
+	$( function() {
+		$( 'input.schedule-no-end-checkbox' ).each( function() {
+			applyNoEndDateState( $( this ) );
+		} );
+	} );
+
+	// Re-initialize after widget added/updated.
+	$( document ).on( 'widget-added widget-updated widget-synced', function( e, $widget ) {
+		$widget.find( 'input.schedule-no-end-checkbox' ).each( function() {
+			applyNoEndDateState( $( this ) );
+		} );
+	} );
+
 }( jQuery ) );

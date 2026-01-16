@@ -569,9 +569,160 @@ class AyudaWP_Widget_Conditions {
 						</label>
 					</div>
 				</div>
+
+				<?php
+				// Schedule defaults.
+				$schedule = isset( $conditions['schedule'] ) ? $conditions['schedule'] : array();
+				$schedule = wp_parse_args(
+					$schedule,
+					array(
+						'enabled' => false,
+						'action'  => '',
+						'from'    => '',
+						'to'      => '',
+					)
+				);
+
+				// Parse existing dates.
+				$from_parts = self::parse_schedule_date( $schedule['from'] );
+				$to_parts   = self::parse_schedule_date( $schedule['to'] );
+
+				// Get WordPress timezone.
+				$timezone_string = wp_timezone_string();
+				?>
+				<div class="conditions-schedule">
+					<div class="schedule-header">
+						<?php esc_html_e( 'Time Schedule', 'widget-visibility-control' ); ?>
+						<span class="schedule-timezone">(<?php echo esc_html( $timezone_string ); ?>)</span>
+					</div>
+
+					<div class="schedule-action">
+						<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][action]' ) ); ?>" class="schedule-action-select">
+							<option value="" <?php selected( $schedule['action'], '' ); ?>><?php esc_html_e( '-- No schedule --', 'widget-visibility-control' ); ?></option>
+							<option value="show" <?php selected( $schedule['action'], 'show' ); ?>><?php esc_html_e( 'Show only during period', 'widget-visibility-control' ); ?></option>
+							<option value="hide" <?php selected( $schedule['action'], 'hide' ); ?>><?php esc_html_e( 'Hide during period', 'widget-visibility-control' ); ?></option>
+						</select>
+					</div>
+
+					<div class="schedule-dates"<?php echo empty( $schedule['action'] ) ? ' style="display: none;"' : ''; ?>>
+						<div class="schedule-row">
+							<span class="schedule-label"><?php esc_html_e( 'From:', 'widget-visibility-control' ); ?></span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_day]' ) ); ?>" class="schedule-day">
+								<?php for ( $d = 1; $d <= 31; $d++ ) : ?>
+									<option value="<?php echo esc_attr( $d ); ?>" <?php selected( $from_parts['day'], $d ); ?>><?php echo esc_html( $d ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_month]' ) ); ?>" class="schedule-month">
+								<?php
+								global $wp_locale;
+								for ( $m = 1; $m <= 12; $m++ ) :
+									?>
+									<option value="<?php echo esc_attr( $m ); ?>" <?php selected( $from_parts['month'], $m ); ?>><?php echo esc_html( $wp_locale->get_month_abbrev( $wp_locale->get_month( $m ) ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_year]' ) ); ?>" class="schedule-year">
+								<?php
+								$current_year = (int) gmdate( 'Y' );
+								for ( $y = $current_year; $y <= $current_year + 5; $y++ ) :
+									?>
+									<option value="<?php echo esc_attr( $y ); ?>" <?php selected( $from_parts['year'], $y ); ?>><?php echo esc_html( $y ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<span class="schedule-at">@</span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_hour]' ) ); ?>" class="schedule-hour">
+								<?php for ( $h = 0; $h <= 23; $h++ ) : ?>
+									<option value="<?php echo esc_attr( $h ); ?>" <?php selected( $from_parts['hour'], $h ); ?>><?php echo esc_html( str_pad( $h, 2, '0', STR_PAD_LEFT ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<span class="schedule-colon">:</span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_minute]' ) ); ?>" class="schedule-minute">
+								<?php for ( $min = 0; $min <= 59; $min += 5 ) : ?>
+									<option value="<?php echo esc_attr( $min ); ?>" <?php selected( $from_parts['minute'], $min ); ?>><?php echo esc_html( str_pad( $min, 2, '0', STR_PAD_LEFT ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+						</div>
+
+						<?php
+						$no_end_date = ! empty( $schedule['no_end_date'] );
+						$to_disabled = $no_end_date ? ' disabled' : '';
+						$to_class    = $no_end_date ? ' schedule-row-disabled' : '';
+						?>
+						<div class="schedule-row schedule-row-to<?php echo esc_attr( $to_class ); ?>">
+							<span class="schedule-label"><?php esc_html_e( 'To:', 'widget-visibility-control' ); ?></span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][to_day]' ) ); ?>" class="schedule-day"<?php echo esc_attr( $to_disabled ); ?>>
+								<?php for ( $d = 1; $d <= 31; $d++ ) : ?>
+									<option value="<?php echo esc_attr( $d ); ?>" <?php selected( $to_parts['day'], $d ); ?>><?php echo esc_html( $d ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][to_month]' ) ); ?>" class="schedule-month"<?php echo esc_attr( $to_disabled ); ?>>
+								<?php for ( $m = 1; $m <= 12; $m++ ) : ?>
+									<option value="<?php echo esc_attr( $m ); ?>" <?php selected( $to_parts['month'], $m ); ?>><?php echo esc_html( $wp_locale->get_month_abbrev( $wp_locale->get_month( $m ) ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][to_year]' ) ); ?>" class="schedule-year"<?php echo esc_attr( $to_disabled ); ?>>
+								<?php for ( $y = $current_year; $y <= $current_year + 5; $y++ ) : ?>
+									<option value="<?php echo esc_attr( $y ); ?>" <?php selected( $to_parts['year'], $y ); ?>><?php echo esc_html( $y ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<span class="schedule-at">@</span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][to_hour]' ) ); ?>" class="schedule-hour"<?php echo esc_attr( $to_disabled ); ?>>
+								<?php for ( $h = 0; $h <= 23; $h++ ) : ?>
+									<option value="<?php echo esc_attr( $h ); ?>" <?php selected( $to_parts['hour'], $h ); ?>><?php echo esc_html( str_pad( $h, 2, '0', STR_PAD_LEFT ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+							<span class="schedule-colon">:</span>
+							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][to_minute]' ) ); ?>" class="schedule-minute"<?php echo esc_attr( $to_disabled ); ?>>
+								<?php for ( $min = 0; $min <= 59; $min += 5 ) : ?>
+									<option value="<?php echo esc_attr( $min ); ?>" <?php selected( $to_parts['minute'], $min ); ?>><?php echo esc_html( str_pad( $min, 2, '0', STR_PAD_LEFT ) ); ?></option>
+								<?php endfor; ?>
+							</select>
+						</div>
+
+						<div class="schedule-no-end-date">
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][no_end_date]' ) ); ?>" value="1" class="schedule-no-end-checkbox" <?php checked( $no_end_date ); ?> />
+								<?php esc_html_e( 'No end date', 'widget-visibility-control' ); ?>
+							</label>
+						</div>
+					</div>
+				</div>
 			</div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Parse a schedule date string into components.
+	 *
+	 * @since 1.1.0
+	 * @param string $date_string Date in 'Y-m-d H:i' format.
+	 * @return array Date components with defaults.
+	 */
+	public static function parse_schedule_date( $date_string ) {
+		$defaults = array(
+			'year'   => (int) gmdate( 'Y' ),
+			'month'  => (int) gmdate( 'n' ),
+			'day'    => (int) gmdate( 'j' ),
+			'hour'   => 0,
+			'minute' => 0,
+		);
+
+		if ( empty( $date_string ) ) {
+			return $defaults;
+		}
+
+		$timestamp = strtotime( $date_string );
+		if ( false === $timestamp ) {
+			return $defaults;
+		}
+
+		return array(
+			'year'   => (int) gmdate( 'Y', $timestamp ),
+			'month'  => (int) gmdate( 'n', $timestamp ),
+			'day'    => (int) gmdate( 'j', $timestamp ),
+			'hour'   => (int) gmdate( 'G', $timestamp ),
+			'minute' => (int) gmdate( 'i', $timestamp ),
+		);
 	}
 
 	/**
@@ -609,9 +760,15 @@ class AyudaWP_Widget_Conditions {
 			}
 		}
 
+		// Process schedule data.
+		$conditions['schedule'] = self::process_schedule_data( $new_instance );
+
 		// Save to our data manager.
 		if ( ! empty( $widget_id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
-			if ( ! empty( $conditions['rules'] ) ) {
+			$has_rules    = ! empty( $conditions['rules'] );
+			$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+			if ( $has_rules || $has_schedule ) {
 				AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions );
 			} else {
 				AyudaWP_WVC_Data_Manager::delete_conditions( $widget_id );
@@ -619,7 +776,10 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		// Also keep in instance for backwards compatibility with form rendering.
-		if ( ! empty( $conditions['rules'] ) ) {
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+		if ( $has_rules || $has_schedule ) {
 			$instance['conditions'] = $conditions;
 		} else {
 			unset( $instance['conditions'] );
@@ -636,6 +796,72 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		return $instance;
+	}
+
+	/**
+	 * Process schedule data from form submission.
+	 *
+	 * @since 1.1.0
+	 * @param array $new_instance New settings from form.
+	 * @return array Processed schedule data.
+	 */
+	private static function process_schedule_data( $new_instance ) {
+		$schedule = array(
+			'enabled'     => false,
+			'action'      => '',
+			'from'        => '',
+			'to'          => '',
+			'no_end_date' => false,
+		);
+
+		if ( ! isset( $new_instance['conditions']['schedule'] ) ) {
+			return $schedule;
+		}
+
+		$sched_data = $new_instance['conditions']['schedule'];
+		$action     = isset( $sched_data['action'] ) ? sanitize_text_field( $sched_data['action'] ) : '';
+
+		if ( empty( $action ) ) {
+			return $schedule;
+		}
+
+		$schedule['enabled']     = true;
+		$schedule['action']      = $action;
+		$schedule['no_end_date'] = ! empty( $sched_data['no_end_date'] );
+
+		// Build from date.
+		$from_year   = isset( $sched_data['from_year'] ) ? absint( $sched_data['from_year'] ) : (int) gmdate( 'Y' );
+		$from_month  = isset( $sched_data['from_month'] ) ? absint( $sched_data['from_month'] ) : 1;
+		$from_day    = isset( $sched_data['from_day'] ) ? absint( $sched_data['from_day'] ) : 1;
+		$from_hour   = isset( $sched_data['from_hour'] ) ? absint( $sched_data['from_hour'] ) : 0;
+		$from_minute = isset( $sched_data['from_minute'] ) ? absint( $sched_data['from_minute'] ) : 0;
+
+		$schedule['from'] = sprintf(
+			'%04d-%02d-%02d %02d:%02d',
+			$from_year,
+			$from_month,
+			$from_day,
+			$from_hour,
+			$from_minute
+		);
+
+		// Build to date (even if no_end_date, store the values for UI restoration).
+		$to_year   = isset( $sched_data['to_year'] ) ? absint( $sched_data['to_year'] ) : (int) gmdate( 'Y' );
+		$to_month  = isset( $sched_data['to_month'] ) ? absint( $sched_data['to_month'] ) : 1;
+		$to_day    = isset( $sched_data['to_day'] ) ? absint( $sched_data['to_day'] ) : 1;
+		$to_hour   = isset( $sched_data['to_hour'] ) ? absint( $sched_data['to_hour'] ) : 23;
+		$to_minute = isset( $sched_data['to_minute'] ) ? absint( $sched_data['to_minute'] ) : 59;
+
+		$schedule['to'] = sprintf(
+			'%04d-%02d-%02d %02d:%02d',
+			$to_year,
+			$to_month,
+			$to_day,
+			$to_hour,
+			$to_minute
+		);
+
+		return $schedule;
 	}
 
 	/**
@@ -738,6 +964,13 @@ class AyudaWP_Widget_Conditions {
 	 * @return bool True if widget should be shown.
 	 */
 	public static function filter_widget_check_conditions( $conditions ) {
+		// First check schedule - if schedule says hide, hide regardless of other rules.
+		$schedule_result = self::evaluate_schedule( $conditions );
+		if ( false === $schedule_result ) {
+			return false;
+		}
+
+		// If no visibility rules, only schedule matters (which already passed).
 		if ( empty( $conditions['rules'] ) ) {
 			return true;
 		}
@@ -771,6 +1004,73 @@ class AyudaWP_Widget_Conditions {
 			( 'hide' === $conditions['action'] && $condition_result )
 		) {
 			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Evaluate schedule conditions.
+	 *
+	 * @since 1.1.0
+	 * @param array $conditions Widget visibility conditions.
+	 * @return bool True if widget should be shown based on schedule, false to hide.
+	 */
+	private static function evaluate_schedule( $conditions ) {
+		// No schedule configured.
+		if ( empty( $conditions['schedule'] ) || empty( $conditions['schedule']['action'] ) ) {
+			return true;
+		}
+
+		$schedule    = $conditions['schedule'];
+		$action      = $schedule['action'];
+		$from        = $schedule['from'];
+		$to          = $schedule['to'];
+		$no_end_date = ! empty( $schedule['no_end_date'] );
+
+		// Need at least from date.
+		if ( empty( $from ) ) {
+			return true;
+		}
+
+		// Need to date unless no_end_date is set.
+		if ( ! $no_end_date && empty( $to ) ) {
+			return true;
+		}
+
+		// Get current time in WordPress timezone.
+		$wp_timezone  = wp_timezone();
+		$current_time = new DateTime( 'now', $wp_timezone );
+
+		// Parse from date.
+		try {
+			$from_time = new DateTime( $from, $wp_timezone );
+		} catch ( Exception $e ) {
+			// Invalid date, don't restrict.
+			return true;
+		}
+
+		// Determine if within period.
+		if ( $no_end_date ) {
+			// No end date: only check if current time is after from.
+			$is_within_period = ( $current_time >= $from_time );
+		} else {
+			// With end date: check if current time is between from and to.
+			try {
+				$to_time = new DateTime( $to, $wp_timezone );
+			} catch ( Exception $e ) {
+				return true;
+			}
+			$is_within_period = ( $current_time >= $from_time && $current_time <= $to_time );
+		}
+
+		// Apply schedule action.
+		if ( 'show' === $action ) {
+			// Show only during period - if not within period, hide.
+			return $is_within_period;
+		} elseif ( 'hide' === $action ) {
+			// Hide during period - if within period, hide.
+			return ! $is_within_period;
 		}
 
 		return true;

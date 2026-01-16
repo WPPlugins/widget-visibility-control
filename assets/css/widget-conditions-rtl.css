@@ -28,3 +28,9 @@
 		justify-content: flex-start;
 	}
 }
+
+/* Schedule Section RTL */
+.widget-conditional .schedule-timezone {
+	margin-left: 0;
+	margin-right: 5px;
+}

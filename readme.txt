@@ -4,7 +4,7 @@ Tags: widget, visibility, jetpack, conditional, blocks
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -43,6 +43,7 @@ This plugin gives you control over where your widgets appear:
 * **Author pages** - Control visibility on author archive pages
 * **Date archives** - Target daily, monthly, or yearly archives
 * **Post type support** - Works with custom post types and their archives
+* **Time scheduling** - Schedule widgets to appear only during specific date and time ranges. Perfect for promotional banners, seasonal offers, holiday announcements, flash sales, event countdowns, and time-limited content
 
 = Multiple Conditions =
 
@@ -130,14 +131,39 @@ This plugin is designed for widget areas (sidebars, footers, etc.). Full Site Ed
 
 If your FSE theme includes widget areas, the plugin will work in those areas. If you need conditional visibility for blocks in FSE templates, you would need a different solution designed for the Site Editor.
 
+= How does time scheduling work? =
+
+Time scheduling allows you to show or hide widgets during specific date and time ranges. This is ideal for:
+
+* **Promotional banners** - Display ads only during sale periods
+* **Seasonal content** - Show holiday greetings or seasonal offers automatically
+* **Flash sales** - Schedule countdown widgets for limited-time deals
+* **Event announcements** - Display event info until the event date passes
+* **Time-sensitive notices** - Show maintenance warnings or temporary announcements
+
+You can configure:
+
+* **Show only during period** - Widget appears only between the start and end dates
+* **Hide during period** - Widget is hidden between the start and end dates
+* **No end date** - Widget starts showing from a specific date and continues indefinitely
+
+The schedule uses your WordPress timezone setting (Settings > General). If you also have visibility rules configured (like "show only on homepage"), both conditions must be met - the widget will only appear on the homepage AND within the scheduled time range.
+
 == Screenshots ==
 
-1. Visibility button on classic widgets
-2. Visibility conditions configuration panel
+1. Visibility Options button on classic widgets
+2. Visibility Options configuration panel on block based widgets
 3. Multiple conditions with AND/OR logic
 4. Settings page with data management options
 
 == Changelog ==
+
+= 1.1.0 =
+* New: Time scheduling feature - schedule widgets to show/hide during specific date and time ranges
+* New: "No end date" option for indefinite scheduling (ideal for permanent changes starting from a specific date)
+* New: Schedule conditions work alongside existing visibility rules (AND logic)
+* New: Time Schedule section in widget visibility panel for both classic and block editor
+* Uses WordPress timezone settings for accurate scheduling
 
 = 1.0.1 =
 * Fixed: Customizer visibility button not appearing when block editor was active
@@ -157,6 +183,9 @@ If your FSE theme includes widget areas, the plugin will work in those areas. If
 * Complete internationalization
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+New time scheduling feature! Schedule widgets to show/hide during specific periods - perfect for promotional banners, seasonal offers, and time-limited content.
 
 = 1.0.1 =
 Fixes visibility button not appearing in Customizer. Recommended update for all users.

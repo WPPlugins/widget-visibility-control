@@ -171,8 +171,312 @@
 		return Object.assign( {
 			action: 'show',
 			rules: [],
-			match_all: '0'
+			match_all: '0',
+			schedule: {
+				enabled: false,
+				action: '',
+				from: '',
+				to: '',
+				no_end_date: false
+			}
 		}, conditions );
+	}
+
+	/**
+	 * Get default schedule object.
+	 */
+	function getDefaultSchedule( schedule ) {
+		return Object.assign( {
+			enabled: false,
+			action: '',
+			from: '',
+			to: '',
+			no_end_date: false
+		}, schedule || {} );
+	}
+
+	/**
+	 * Parse a date string into components.
+	 */
+	function parseScheduleDate( dateString ) {
+		var now = new Date();
+		var defaults = {
+			year: now.getFullYear(),
+			month: now.getMonth() + 1,
+			day: now.getDate(),
+			hour: 0,
+			minute: 0
+		};
+
+		if ( ! dateString ) {
+			return defaults;
+		}
+
+		var parts = dateString.match( /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/ );
+		if ( ! parts ) {
+			return defaults;
+		}
+
+		return {
+			year: parseInt( parts[ 1 ], 10 ),
+			month: parseInt( parts[ 2 ], 10 ),
+			day: parseInt( parts[ 3 ], 10 ),
+			hour: parseInt( parts[ 4 ], 10 ),
+			minute: parseInt( parts[ 5 ], 10 )
+		};
+	}
+
+	/**
+	 * Build date string from components.
+	 */
+	function buildDateString( year, month, day, hour, minute ) {
+		var pad = function( n ) { return n < 10 ? '0' + n : '' + n; };
+		return year + '-' + pad( month ) + '-' + pad( day ) + ' ' + pad( hour ) + ':' + pad( minute );
+	}
+
+	/**
+	 * Generate year options.
+	 */
+	function getYearOptions() {
+		var options = [];
+		var currentYear = new Date().getFullYear();
+		for ( var y = currentYear; y <= currentYear + 5; y++ ) {
+			options.push( { label: '' + y, value: y } );
+		}
+		return options;
+	}
+
+	/**
+	 * Generate month options.
+	 */
+	function getMonthOptions() {
+		var months = [
+			__( 'Jan', 'widget-visibility-control' ),
+			__( 'Feb', 'widget-visibility-control' ),
+			__( 'Mar', 'widget-visibility-control' ),
+			__( 'Apr', 'widget-visibility-control' ),
+			__( 'May', 'widget-visibility-control' ),
+			__( 'Jun', 'widget-visibility-control' ),
+			__( 'Jul', 'widget-visibility-control' ),
+			__( 'Aug', 'widget-visibility-control' ),
+			__( 'Sep', 'widget-visibility-control' ),
+			__( 'Oct', 'widget-visibility-control' ),
+			__( 'Nov', 'widget-visibility-control' ),
+			__( 'Dec', 'widget-visibility-control' )
+		];
+		return months.map( function( name, i ) {
+			return { label: name, value: i + 1 };
+		} );
+	}
+
+	/**
+	 * Generate day options.
+	 */
+	function getDayOptions() {
+		var options = [];
+		for ( var d = 1; d <= 31; d++ ) {
+			options.push( { label: '' + d, value: d } );
+		}
+		return options;
+	}
+
+	/**
+	 * Generate hour options.
+	 */
+	function getHourOptions() {
+		var options = [];
+		for ( var h = 0; h <= 23; h++ ) {
+			options.push( { label: h < 10 ? '0' + h : '' + h, value: h } );
+		}
+		return options;
+	}
+
+	/**
+	 * Generate minute options (every 5 minutes).
+	 */
+	function getMinuteOptions() {
+		var options = [];
+		for ( var m = 0; m <= 59; m += 5 ) {
+			options.push( { label: m < 10 ? '0' + m : '' + m, value: m } );
+		}
+		return options;
+	}
+
+	/**
+	 * Schedule Controls Component.
+	 */
+	function ScheduleControls( props ) {
+		var schedule = props.schedule;
+		var onChange = props.onChange;
+
+		var fromParts = parseScheduleDate( schedule.from );
+		var toParts = parseScheduleDate( schedule.to );
+		var noEndDate = schedule.no_end_date || false;
+
+		var updateSchedule = function( key, value ) {
+			var newSchedule = Object.assign( {}, getDefaultSchedule( schedule ) );
+			newSchedule[ key ] = value;
+			if ( key === 'action' && value ) {
+				newSchedule.enabled = true;
+			} else if ( key === 'action' && ! value ) {
+				newSchedule.enabled = false;
+			}
+			onChange( newSchedule );
+		};
+
+		var updateFromDate = function( key, value ) {
+			var parts = Object.assign( {}, fromParts );
+			parts[ key ] = parseInt( value, 10 );
+			var newFrom = buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute );
+			updateSchedule( 'from', newFrom );
+		};
+
+		var updateToDate = function( key, value ) {
+			var parts = Object.assign( {}, toParts );
+			parts[ key ] = parseInt( value, 10 );
+			var newTo = buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute );
+			updateSchedule( 'to', newTo );
+		};
+
+		var toggleNoEndDate = function( checked ) {
+			updateSchedule( 'no_end_date', checked );
+		};
+
+		return el( 'div', { className: 'wvc-schedule' },
+			el( 'div', { className: 'wvc-schedule-header' },
+				__( 'Time Schedule', 'widget-visibility-control' )
+			),
+			el( SelectControl, {
+				className: 'wvc-schedule-action',
+				label: __( 'Schedule Action', 'widget-visibility-control' ),
+				hideLabelFromVision: true,
+				value: schedule.action || '',
+				options: [
+					{ label: __( '-- No schedule --', 'widget-visibility-control' ), value: '' },
+					{ label: __( 'Show only during period', 'widget-visibility-control' ), value: 'show' },
+					{ label: __( 'Hide during period', 'widget-visibility-control' ), value: 'hide' }
+				],
+				onChange: function( value ) { updateSchedule( 'action', value ); },
+				__nextHasNoMarginBottom: true
+			} ),
+			schedule.action && el( 'div', { className: 'wvc-schedule-dates' },
+				el( 'div', { className: 'wvc-schedule-row' },
+					el( 'span', { className: 'wvc-schedule-label' }, __( 'From:', 'widget-visibility-control' ) ),
+					el( SelectControl, {
+						className: 'wvc-schedule-day',
+						label: __( 'Day', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: fromParts.day,
+						options: getDayOptions(),
+						onChange: function( v ) { updateFromDate( 'day', v ); },
+						__nextHasNoMarginBottom: true
+					} ),
+					el( SelectControl, {
+						className: 'wvc-schedule-month',
+						label: __( 'Month', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: fromParts.month,
+						options: getMonthOptions(),
+						onChange: function( v ) { updateFromDate( 'month', v ); },
+						__nextHasNoMarginBottom: true
+					} ),
+					el( SelectControl, {
+						className: 'wvc-schedule-year',
+						label: __( 'Year', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: fromParts.year,
+						options: getYearOptions(),
+						onChange: function( v ) { updateFromDate( 'year', v ); },
+						__nextHasNoMarginBottom: true
+					} ),
+					el( 'span', { className: 'wvc-schedule-at' }, '@' ),
+					el( SelectControl, {
+						className: 'wvc-schedule-hour',
+						label: __( 'Hour', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: fromParts.hour,
+						options: getHourOptions(),
+						onChange: function( v ) { updateFromDate( 'hour', v ); },
+						__nextHasNoMarginBottom: true
+					} ),
+					el( 'span', { className: 'wvc-schedule-colon' }, ':' ),
+					el( SelectControl, {
+						className: 'wvc-schedule-minute',
+						label: __( 'Minute', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: fromParts.minute,
+						options: getMinuteOptions(),
+						onChange: function( v ) { updateFromDate( 'minute', v ); },
+						__nextHasNoMarginBottom: true
+					} )
+				),
+				el( 'div', { className: 'wvc-schedule-row wvc-schedule-row-to' + ( noEndDate ? ' wvc-schedule-row-disabled' : '' ) },
+					el( 'span', { className: 'wvc-schedule-label' }, __( 'To:', 'widget-visibility-control' ) ),
+					el( SelectControl, {
+						className: 'wvc-schedule-day',
+						label: __( 'Day', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: toParts.day,
+						options: getDayOptions(),
+						onChange: function( v ) { updateToDate( 'day', v ); },
+						disabled: noEndDate,
+						__nextHasNoMarginBottom: true
+					} ),
+					el( SelectControl, {
+						className: 'wvc-schedule-month',
+						label: __( 'Month', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: toParts.month,
+						options: getMonthOptions(),
+						onChange: function( v ) { updateToDate( 'month', v ); },
+						disabled: noEndDate,
+						__nextHasNoMarginBottom: true
+					} ),
+					el( SelectControl, {
+						className: 'wvc-schedule-year',
+						label: __( 'Year', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: toParts.year,
+						options: getYearOptions(),
+						onChange: function( v ) { updateToDate( 'year', v ); },
+						disabled: noEndDate,
+						__nextHasNoMarginBottom: true
+					} ),
+					el( 'span', { className: 'wvc-schedule-at' }, '@' ),
+					el( SelectControl, {
+						className: 'wvc-schedule-hour',
+						label: __( 'Hour', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: toParts.hour,
+						options: getHourOptions(),
+						onChange: function( v ) { updateToDate( 'hour', v ); },
+						disabled: noEndDate,
+						__nextHasNoMarginBottom: true
+					} ),
+					el( 'span', { className: 'wvc-schedule-colon' }, ':' ),
+					el( SelectControl, {
+						className: 'wvc-schedule-minute',
+						label: __( 'Minute', 'widget-visibility-control' ),
+						hideLabelFromVision: true,
+						value: toParts.minute,
+						options: getMinuteOptions(),
+						onChange: function( v ) { updateToDate( 'minute', v ); },
+						disabled: noEndDate,
+						__nextHasNoMarginBottom: true
+					} )
+				),
+				el( 'div', { className: 'wvc-schedule-no-end-date' },
+					el( 'label', { className: 'wvc-schedule-no-end-label' },
+						el( 'input', {
+							type: 'checkbox',
+							checked: noEndDate,
+							onChange: function( e ) { toggleNoEndDate( e.target.checked ); }
+						} ),
+						__( 'No end date', 'widget-visibility-control' )
+					)
+				)
+			)
+		);
 	}
 
 	var visibilityControls = createHigherOrderComponent( function( BlockEdit ) {
@@ -189,6 +493,10 @@
 
 			var rules = useMemo( function() {
 				return conditions.rules || [];
+			}, [ conditions ] );
+
+			var schedule = useMemo( function() {
+				return getDefaultSchedule( conditions.schedule );
 			}, [ conditions ] );
 
 			var isTopLevelWidgetBlock = useSelect( function( select ) {
@@ -255,6 +563,14 @@
 				} );
 			}, [ rules, setAttributes, conditions ] );
 
+			var setSchedule = useCallback( function( newSchedule ) {
+				setAttributes( {
+					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
+						schedule: newSchedule
+					} )
+				} );
+			}, [ setAttributes, conditions ] );
+
 			var mainRender = null;
 
 			if ( rules.length === 0 ) {
@@ -269,7 +585,11 @@
 						variant: 'secondary',
 						onClick: addNewRule,
 						className: 'wvc-add-new-rule'
-					}, __( 'Add new rule', 'widget-visibility-control' ) )
+					}, __( 'Add new rule', 'widget-visibility-control' ) ),
+					el( ScheduleControls, {
+						schedule: schedule,
+						onChange: setSchedule
+					} )
 				);
 			} else {
 				var rulesElements = rules.map( function( rule, i ) {
@@ -311,7 +631,11 @@
 					el( Button, {
 						variant: 'secondary',
 						onClick: addNewRule
-					}, __( 'Add new rule', 'widget-visibility-control' ) )
+					}, __( 'Add new rule', 'widget-visibility-control' ) ),
+					el( ScheduleControls, {
+						schedule: schedule,
+						onChange: setSchedule
+					} )
 				);
 			}
 

@@ -297,3 +297,158 @@
 		max-width: 100%;
 	}
 }
+
+/* ==========================================================================
+   Schedule Section
+   ========================================================================== */
+
+.widget-conditional .conditions-schedule {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid #dcdcde;
+}
+
+.widget-conditional .schedule-header {
+	font-weight: 600;
+	font-size: 12px;
+	color: #1e1e1e;
+	margin-bottom: 10px;
+}
+
+.widget-conditional .schedule-timezone {
+	font-weight: 400;
+	color: #757575;
+	font-size: 11px;
+	margin-left: 5px;
+}
+
+.widget-conditional .schedule-action {
+	margin-bottom: 10px;
+}
+
+.widget-conditional .schedule-action select {
+	width: 100%;
+	max-width: 200px;
+}
+
+.widget-conditional .schedule-dates {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	padding: 10px;
+	border-radius: 2px;
+}
+
+.widget-conditional .schedule-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+
+.widget-conditional .schedule-row:last-child {
+	margin-bottom: 0;
+}
+
+.widget-conditional .schedule-label {
+	font-size: 12px;
+	color: #50575e;
+	width: 40px;
+	flex-shrink: 0;
+}
+
+.widget-conditional .schedule-day,
+.widget-conditional .schedule-month,
+.widget-conditional .schedule-year,
+.widget-conditional .schedule-hour,
+.widget-conditional .schedule-minute {
+	width: auto;
+	min-width: 50px;
+	max-width: 70px;
+	font-size: 12px;
+	padding: 2px 4px;
+}
+
+.widget-conditional .schedule-month {
+	min-width: 55px;
+	max-width: 65px;
+}
+
+.widget-conditional .schedule-year {
+	min-width: 60px;
+	max-width: 75px;
+}
+
+.widget-conditional .schedule-at,
+.widget-conditional .schedule-colon {
+	font-size: 12px;
+	color: #50575e;
+	padding: 0 2px;
+}
+
+/* ==========================================================================
+   Customizer - Schedule Section
+   ========================================================================== */
+
+.wp-customizer .widget-conditional .schedule-row {
+	flex-wrap: wrap;
+}
+
+.wp-customizer .widget-conditional .schedule-day,
+.wp-customizer .widget-conditional .schedule-month,
+.wp-customizer .widget-conditional .schedule-year,
+.wp-customizer .widget-conditional .schedule-hour,
+.wp-customizer .widget-conditional .schedule-minute {
+	min-width: 45px;
+	max-width: 60px;
+	font-size: 11px;
+	padding: 2px 3px;
+}
+
+.wp-customizer .widget-conditional .schedule-label {
+	width: 35px;
+	font-size: 11px;
+}
+
+/* ==========================================================================
+   Block Editor - Schedule Section
+   ========================================================================== */
+
+.wp-block-legacy-widget__edit-form .widget-conditional .schedule-row select {
+	min-width: 45px;
+	max-width: 65px;
+	font-size: 12px;
+	padding: 3px 20px 3px 6px;
+}
+
+/* ==========================================================================
+   Schedule - No End Date
+   ========================================================================== */
+
+.widget-conditional .schedule-no-end-date {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid #dcdcde;
+}
+
+.widget-conditional .schedule-no-end-date label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: #50575e;
+	cursor: pointer;
+}
+
+.widget-conditional .schedule-no-end-date input[type="checkbox"] {
+	margin: 0;
+}
+
+.widget-conditional .schedule-row-disabled {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+.widget-conditional .schedule-row-disabled select {
+	background-color: #f6f7f7;
+}
