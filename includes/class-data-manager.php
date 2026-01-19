@@ -70,7 +70,10 @@ class AyudaWP_WVC_Data_Manager {
 	public static function save_conditions( $widget_id, $conditions ) {
 		$all_conditions = self::get_all_conditions();
 
-		if ( ! empty( $conditions ) && ! empty( $conditions['rules'] ) ) {
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+		if ( ! empty( $conditions ) && ( $has_rules || $has_schedule ) ) {
 			$all_conditions[ $widget_id ] = $conditions;
 		} else {
 			unset( $all_conditions[ $widget_id ] );
@@ -345,7 +348,10 @@ class AyudaWP_WVC_Data_Manager {
 			return false;
 		}
 
-		if ( ! empty( $conditions ) && ! empty( $conditions['rules'] ) ) {
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+		if ( ! empty( $conditions ) && ( $has_rules || $has_schedule ) ) {
 			$wvc_instances[ $instance_id ]['conditions'] = $conditions;
 		} else {
 			unset( $wvc_instances[ $instance_id ]['conditions'] );

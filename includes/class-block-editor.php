@@ -25,7 +25,10 @@ class AyudaWP_Block_Editor {
 	 */
 	public static function init() {
 		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_editor_assets' ) );
-		add_filter( 'render_block', array( __CLASS__, 'filter_block_render' ), 10, 2 );
+		
+		// Use pre_render_block to completely skip rendering hidden blocks.
+		// This prevents the empty wrapper issue.
+		add_filter( 'pre_render_block', array( __CLASS__, 'pre_render_block' ), 10, 2 );
 
 		// Register block attributes early.
 		self::maybe_add_block_attributes();
@@ -127,27 +130,46 @@ class AyudaWP_Block_Editor {
 	}
 
 	/**
-	 * Filter block rendering to apply visibility conditions.
+	 * Filter block rendering before it happens.
 	 *
-	 * @since 1.0.0
-	 * @param string $block_content The block content.
-	 * @param array  $block         The full block data.
-	 * @return string Modified block content.
+	 * Using pre_render_block instead of render_block to completely
+	 * prevent hidden blocks from rendering (avoiding empty wrappers).
+	 *
+	 * @since 1.1.1
+	 * @param string|null $pre_render   The pre-rendered content (null to continue normal rendering).
+	 * @param array       $parsed_block The block being rendered.
+	 * @return string|null Null to continue, empty string to hide completely.
 	 */
-	public static function filter_block_render( $block_content, $block ) {
+	public static function pre_render_block( $pre_render, $parsed_block ) {
+		// Don't filter in admin.
 		if ( is_admin() ) {
-			return $block_content;
+			return $pre_render;
 		}
 
-		if ( empty( $block['attrs']['conditions'] ) || empty( $block['attrs']['conditions']['rules'] ) ) {
-			return $block_content;
+		// Check if block has conditions.
+		if ( empty( $parsed_block['attrs']['conditions'] ) ) {
+			return $pre_render;
 		}
 
-		if ( ! AyudaWP_Widget_Conditions::filter_widget_check_conditions( $block['attrs']['conditions'] ) ) {
+		$conditions   = $parsed_block['attrs']['conditions'];
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+		// No conditions to evaluate.
+		if ( ! $has_rules && ! $has_schedule ) {
+			return $pre_render;
+		}
+
+		// Evaluate conditions.
+		if ( ! AyudaWP_Widget_Conditions::filter_widget_check_conditions( $conditions ) ) {
+			// Return empty string to completely prevent rendering.
+			// This is better than returning '' in render_block because
+			// pre_render_block happens BEFORE WordPress adds any wrapper.
 			return '';
 		}
 
-		return $block_content;
+		// Return null to continue normal rendering.
+		return $pre_render;
 	}
 }
 

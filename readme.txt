@@ -4,7 +4,7 @@ Tags: widget, visibility, jetpack, conditional, blocks
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,25 +14,7 @@ Lightweight widget visibility control. Show or hide widgets on specific pages, p
 
 Widget Visibility Control lets you decide exactly where each widget appears on your site. Show widgets only on specific pages, hide them for logged-out users, display different content for different categories - all without writing a single line of code.
 
-= Why Choose This Plugin? =
-
-* **Lightweight** - Focused functionality without unnecessary features
-* **All features included** - No premium version required
-* **Jetpack Compatible** - Migrate from Jetpack Widget Visibility without reconfiguring anything
-* **Independent Storage** - Your rules are stored separately, safe from Jetpack changes
-* **Block Editor Ready** - Works with both classic widgets and block-based widgets
-* **Privacy Focused** - No external connections, no tracking, no data collection
-
-= Coming from Jetpack? =
-
-If you've been using Jetpack just for widget visibility and want to reduce your site's load, this plugin can help:
-
-* **No configuration needed** - Your existing visibility rules are automatically imported on activation
-* **Same familiar interface** - The visibility panel works as you're used to
-* **Keep or clean legacy data** - Choose to maintain Jetpack compatibility or clean up completely
-* **No disruption** - Your widgets will continue working as before
-
-= Looking for Widget Visibility for the First Time? =
+= Looking for Widget Visibility and Scheduling? =
 
 This plugin gives you control over where your widgets appear:
 
@@ -58,6 +40,24 @@ Create sophisticated visibility rules by combining multiple conditions:
 * Minimal database queries with intelligent caching
 * Only loads assets where needed (widget screens)
 * Clean, optimized code following WordPress standards
+
+= Why Choose This Plugin? =
+
+* **Lightweight** - Focused functionality without unnecessary features
+* **All features included** - No premium version required
+* **Jetpack Compatible** - Migrate from Jetpack Widget Visibility without reconfiguring anything
+* **Independent Storage** - Your rules are stored separately, safe from Jetpack changes
+* **Block Editor Ready** - Works with both classic widgets and block-based widgets
+* **Privacy Focused** - No external connections, no tracking, no data collection
+
+= Coming from Jetpack? =
+
+If you've been using Jetpack just for widget visibility and want to reduce your site's load, this plugin can help:
+
+* **No configuration needed** - Your existing visibility rules are automatically imported on activation
+* **Same familiar interface** - The visibility panel works as you're used to
+* **Keep or clean legacy data** - Choose to maintain Jetpack compatibility or clean up completely
+* **No disruption** - Your widgets will continue working as before
 
 = Developer Friendly =
 
@@ -151,12 +151,21 @@ The schedule uses your WordPress timezone setting (Settings > General). If you a
 
 == Screenshots ==
 
-1. Visibility Options button on classic widgets
-2. Visibility Options configuration panel on block based widgets
+1. Visibility Options settings on classic widgets
+2. Visibility Options settings on block based widgets
 3. Multiple conditions with AND/OR logic
 4. Settings page with data management options
 
 == Changelog ==
+
+= 1.1.1 =
+* Fixed: Classic/legacy widgets visibility rules not working (missing filter arguments)
+* Fixed: Block widgets showing empty container when hidden (now completely hidden)
+* Fixed: Improved handling of block widgets in widget_display_callback filter
+* Fixed: Schedule not working when combined with visibility rules
+* Fixed: Timezone handling in schedule evaluation
+* Improved: Better block visibility filtering using pre_render_block
+* Improved: Better condition checking for schedule and rules
 
 = 1.1.0 =
 * New: Time scheduling feature - schedule widgets to show/hide during specific date and time ranges
@@ -183,6 +192,10 @@ The schedule uses your WordPress timezone setting (Settings > General). If you a
 * Complete internationalization
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+Critical fix for classic widgets not filtering correctly and block widgets showing empty containers. Recommended update for all users.
+Fixes schedule feature when combined with visibility rules. Recommended update if using time scheduling.
 
 = 1.1.0 =
 New time scheduling feature! Schedule widgets to show/hide during specific periods - perfect for promotional banners, seasonal offers, and time-limited content.

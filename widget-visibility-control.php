@@ -3,7 +3,7 @@
  * Plugin Name: Widget Visibility Control
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Control which widgets appear on specific pages, posts, categories, tags, and more. Supports both classic widgets and block widgets. Compatible with Jetpack Widget Visibility settings.
- * Version: 1.1.0
+ * Version: 1.1.1
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'AYUDAWP_WVC_VERSION', '1.1.0' );
+define( 'AYUDAWP_WVC_VERSION', '1.1.1' );
 define( 'AYUDAWP_WVC_PLUGIN_FILE', __FILE__ );
 define( 'AYUDAWP_WVC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AYUDAWP_WVC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

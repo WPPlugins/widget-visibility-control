@@ -117,7 +117,8 @@ class AyudaWP_Widget_Conditions {
 
 		// Frontend filtering - always active to process our stored rules.
 		if ( ! is_admin() && ! in_array( $pagenow, array( 'wp-login.php', 'wp-register.php' ), true ) ) {
-			add_filter( 'widget_display_callback', array( __CLASS__, 'filter_widget' ) );
+			// FIX: Added 10, 3 to receive all 3 parameters ($instance, $widget, $args).
+			add_filter( 'widget_display_callback', array( __CLASS__, 'filter_widget' ), 10, 3 );
 			add_filter( 'sidebars_widgets', array( __CLASS__, 'sidebars_widgets' ) );
 			add_action( 'template_redirect', array( __CLASS__, 'template_redirect' ) );
 		}
@@ -576,14 +577,15 @@ class AyudaWP_Widget_Conditions {
 				$schedule = wp_parse_args(
 					$schedule,
 					array(
-						'enabled' => false,
-						'action'  => '',
-						'from'    => '',
-						'to'      => '',
+						'enabled'     => false,
+						'action'      => '',
+						'from'        => '',
+						'to'          => '',
+						'no_end_date' => false,
 					)
 				);
 
-				// Parse existing dates.
+				// Parse existing dates using WordPress timezone.
 				$from_parts = self::parse_schedule_date( $schedule['from'] );
 				$to_parts   = self::parse_schedule_date( $schedule['to'] );
 
@@ -622,7 +624,7 @@ class AyudaWP_Widget_Conditions {
 							</select>
 							<select name="<?php echo esc_attr( $widget->get_field_name( 'conditions[schedule][from_year]' ) ); ?>" class="schedule-year">
 								<?php
-								$current_year = (int) gmdate( 'Y' );
+								$current_year = (int) wp_date( 'Y' );
 								for ( $y = $current_year; $y <= $current_year + 5; $y++ ) :
 									?>
 									<option value="<?php echo esc_attr( $y ); ?>" <?php selected( $from_parts['year'], $y ); ?>><?php echo esc_html( $y ); ?></option>
@@ -693,16 +695,18 @@ class AyudaWP_Widget_Conditions {
 
 	/**
 	 * Parse a schedule date string into components.
+	 * Uses WordPress timezone for consistent date handling.
 	 *
 	 * @since 1.1.0
 	 * @param string $date_string Date in 'Y-m-d H:i' format.
 	 * @return array Date components with defaults.
 	 */
 	public static function parse_schedule_date( $date_string ) {
+		// Get current time in WordPress timezone for defaults.
 		$defaults = array(
-			'year'   => (int) gmdate( 'Y' ),
-			'month'  => (int) gmdate( 'n' ),
-			'day'    => (int) gmdate( 'j' ),
+			'year'   => (int) wp_date( 'Y' ),
+			'month'  => (int) wp_date( 'n' ),
+			'day'    => (int) wp_date( 'j' ),
 			'hour'   => 0,
 			'minute' => 0,
 		);
@@ -711,18 +715,21 @@ class AyudaWP_Widget_Conditions {
 			return $defaults;
 		}
 
-		$timestamp = strtotime( $date_string );
-		if ( false === $timestamp ) {
+		// Parse the date string using WordPress timezone.
+		try {
+			$wp_timezone = wp_timezone();
+			$date        = new DateTime( $date_string, $wp_timezone );
+
+			return array(
+				'year'   => (int) $date->format( 'Y' ),
+				'month'  => (int) $date->format( 'n' ),
+				'day'    => (int) $date->format( 'j' ),
+				'hour'   => (int) $date->format( 'G' ),
+				'minute' => (int) $date->format( 'i' ),
+			);
+		} catch ( Exception $e ) {
 			return $defaults;
 		}
-
-		return array(
-			'year'   => (int) gmdate( 'Y', $timestamp ),
-			'month'  => (int) gmdate( 'n', $timestamp ),
-			'day'    => (int) gmdate( 'j', $timestamp ),
-			'hour'   => (int) gmdate( 'G', $timestamp ),
-			'minute' => (int) gmdate( 'i', $timestamp ),
-		);
 	}
 
 	/**
@@ -763,10 +770,14 @@ class AyudaWP_Widget_Conditions {
 		// Process schedule data.
 		$conditions['schedule'] = self::process_schedule_data( $new_instance );
 
+		// Determine what we have.
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
 		// Save to our data manager.
 		if ( ! empty( $widget_id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
-			$has_rules    = ! empty( $conditions['rules'] );
-			$has_schedule = ! empty( $conditions['schedule']['action'] );
+			// Clear cache before saving to ensure fresh data.
+			AyudaWP_WVC_Data_Manager::clear_cache();
 
 			if ( $has_rules || $has_schedule ) {
 				AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions );
@@ -776,9 +787,6 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		// Also keep in instance for backwards compatibility with form rendering.
-		$has_rules    = ! empty( $conditions['rules'] );
-		$has_schedule = ! empty( $conditions['schedule']['action'] );
-
 		if ( $has_rules || $has_schedule ) {
 			$instance['conditions'] = $conditions;
 		} else {
@@ -829,12 +837,13 @@ class AyudaWP_Widget_Conditions {
 		$schedule['action']      = $action;
 		$schedule['no_end_date'] = ! empty( $sched_data['no_end_date'] );
 
-		// Build from date.
-		$from_year   = isset( $sched_data['from_year'] ) ? absint( $sched_data['from_year'] ) : (int) gmdate( 'Y' );
-		$from_month  = isset( $sched_data['from_month'] ) ? absint( $sched_data['from_month'] ) : 1;
-		$from_day    = isset( $sched_data['from_day'] ) ? absint( $sched_data['from_day'] ) : 1;
-		$from_hour   = isset( $sched_data['from_hour'] ) ? absint( $sched_data['from_hour'] ) : 0;
-		$from_minute = isset( $sched_data['from_minute'] ) ? absint( $sched_data['from_minute'] ) : 0;
+		// Build from date using WordPress timezone.
+		$current_year = (int) wp_date( 'Y' );
+		$from_year    = isset( $sched_data['from_year'] ) ? absint( $sched_data['from_year'] ) : $current_year;
+		$from_month   = isset( $sched_data['from_month'] ) ? absint( $sched_data['from_month'] ) : 1;
+		$from_day     = isset( $sched_data['from_day'] ) ? absint( $sched_data['from_day'] ) : 1;
+		$from_hour    = isset( $sched_data['from_hour'] ) ? absint( $sched_data['from_hour'] ) : 0;
+		$from_minute  = isset( $sched_data['from_minute'] ) ? absint( $sched_data['from_minute'] ) : 0;
 
 		$schedule['from'] = sprintf(
 			'%04d-%02d-%02d %02d:%02d',
@@ -846,7 +855,7 @@ class AyudaWP_Widget_Conditions {
 		);
 
 		// Build to date (even if no_end_date, store the values for UI restoration).
-		$to_year   = isset( $sched_data['to_year'] ) ? absint( $sched_data['to_year'] ) : (int) gmdate( 'Y' );
+		$to_year   = isset( $sched_data['to_year'] ) ? absint( $sched_data['to_year'] ) : $current_year;
 		$to_month  = isset( $sched_data['to_month'] ) ? absint( $sched_data['to_month'] ) : 1;
 		$to_day    = isset( $sched_data['to_day'] ) ? absint( $sched_data['to_day'] ) : 1;
 		$to_hour   = isset( $sched_data['to_hour'] ) ? absint( $sched_data['to_hour'] ) : 23;
@@ -908,7 +917,10 @@ class AyudaWP_Widget_Conditions {
 				}
 
 				// Check conditions.
-				if ( ! empty( $conditions ) && ! empty( $conditions['rules'] ) ) {
+				$has_rules    = ! empty( $conditions['rules'] );
+				$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+				if ( ! empty( $conditions ) && ( $has_rules || $has_schedule ) ) {
 					if ( ! self::filter_widget_check_conditions( $conditions ) ) {
 						unset( $widget_areas[ $widget_area ][ $position ] );
 					}
@@ -924,6 +936,7 @@ class AyudaWP_Widget_Conditions {
 	 *
 	 * This is called by widget_display_callback filter.
 	 * We check our storage first, then fall back to instance conditions.
+	 * Also handles block widgets by parsing block content for conditions.
 	 *
 	 * @since 1.0.0
 	 * @param array       $instance  Widget instance settings.
@@ -934,8 +947,17 @@ class AyudaWP_Widget_Conditions {
 	public static function filter_widget( $instance, $widget = null, $args = array() ) {
 		$conditions = null;
 
-		// Try to get widget ID and check our storage.
-		if ( $widget && isset( $widget->id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+		// Handle block widgets (WP_Widget_Block).
+		if ( $widget && 'block' === $widget->id_base && isset( $instance['content'] ) ) {
+			// Parse the block content to extract conditions.
+			$blocks = parse_blocks( $instance['content'] );
+			if ( ! empty( $blocks[0]['attrs']['conditions'] ) ) {
+				$conditions = $blocks[0]['attrs']['conditions'];
+			}
+		}
+
+		// Try to get widget ID and check our storage (for classic widgets).
+		if ( null === $conditions && $widget && isset( $widget->id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget->id );
 		}
 
@@ -944,8 +966,12 @@ class AyudaWP_Widget_Conditions {
 			$conditions = $instance['conditions'];
 		}
 
+		// Check if there's anything to evaluate.
+		$has_rules    = ! empty( $conditions['rules'] );
+		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
 		// No conditions, show the widget.
-		if ( empty( $conditions ) || empty( $conditions['rules'] ) ) {
+		if ( empty( $conditions ) || ( ! $has_rules && ! $has_schedule ) ) {
 			return $instance;
 		}
 
@@ -975,6 +1001,7 @@ class AyudaWP_Widget_Conditions {
 			return true;
 		}
 
+		// Cache for visibility rules only (not schedule - schedule is time-based and shouldn't be cached).
 		static $condition_result_cache = array();
 
 		$condition_result = false;
@@ -1011,6 +1038,7 @@ class AyudaWP_Widget_Conditions {
 
 	/**
 	 * Evaluate schedule conditions.
+	 * Always evaluates fresh (no caching) since time changes constantly.
 	 *
 	 * @since 1.1.0
 	 * @param array $conditions Widget visibility conditions.
@@ -1024,8 +1052,8 @@ class AyudaWP_Widget_Conditions {
 
 		$schedule    = $conditions['schedule'];
 		$action      = $schedule['action'];
-		$from        = $schedule['from'];
-		$to          = $schedule['to'];
+		$from        = isset( $schedule['from'] ) ? $schedule['from'] : '';
+		$to          = isset( $schedule['to'] ) ? $schedule['to'] : '';
 		$no_end_date = ! empty( $schedule['no_end_date'] );
 
 		// Need at least from date.
