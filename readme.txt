@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: widget, visibility, jetpack, conditional, blocks
 Requires at least: 5.8
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,6 +157,9 @@ The schedule uses your WordPress timezone setting (Settings > General). If you a
 4. Settings page with data management options
 
 == Changelog ==
+
+= 1.1.2 =
+Tested up to WordPress 7.0
 
 = 1.1.1 =
 * Fixed: Classic/legacy widgets visibility rules not working (missing filter arguments)
