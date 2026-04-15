@@ -4,7 +4,7 @@
  * @package ayudawp/widget-visibility-control
  */
 
-/* global jQuery, isRtl, ayudawp_wvc_parent_pages, ayudawp_wvc_conditions_data */
+/* global jQuery, isRtl, ayudawp_wvc_parent_pages, ayudawp_wvc_parent_terms, ayudawp_wvc_conditions_data */
 
 ( function( $ ) {
 	'use strict';
@@ -22,10 +22,136 @@
 	}
 
 	/**
+	 * Extract taxonomy slug from a minor value.
+	 * E.g. 'product_cat' => 'product_cat', 'product_cat_tax_123' => 'product_cat'.
+	 */
+	function getTaxonomyFromMinor( minor ) {
+		if ( ! minor ) {
+			return '';
+		}
+		var data = ayudawp_wvc_conditions_data;
+		if ( ! data || ! data.taxonomy_terms ) {
+			return '';
+		}
+
+		// Direct match: minor is a taxonomy slug (the "all items" value).
+		if ( data.taxonomy_terms[ minor ] ) {
+			return minor;
+		}
+
+		// Parse taxonomy_slug_tax_ID format.
+		var parts = minor.split( '_tax_' );
+		if ( parts.length === 2 && data.taxonomy_terms[ parts[ 0 ] ] ) {
+			return parts[ 0 ];
+		}
+
+		return '';
+	}
+
+	/**
+	 * Check if a term minor value has children.
+	 */
+	function termHasChildren( minorVal ) {
+		if ( typeof ayudawp_wvc_parent_terms !== 'undefined' && minorVal in ayudawp_wvc_parent_terms ) {
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Build the taxonomy picker dropdown (shown when major = 'taxonomy').
+	 */
+	function buildTaxonomyPicker( $condition, selectedTaxonomy ) {
+		var $picker = $condition.find( '.conditions-rule-taxonomy-picker' );
+		var data = ayudawp_wvc_conditions_data;
+
+		$picker.empty();
+
+		// Default option.
+		$picker.append(
+			$( '<option>' ).val( '' ).text(
+				decodeEntities( '-- ' + ( data.taxonomy_picker_label || 'Select taxonomy' ) + ' --' )
+			)
+		);
+
+		if ( data.taxonomy_list ) {
+			for ( var i = 0; i < data.taxonomy_list.length; i++ ) {
+				$picker.append(
+					$( '<option>' )
+						.val( data.taxonomy_list[ i ][ 0 ] )
+						.text( decodeEntities( data.taxonomy_list[ i ][ 1 ] ) )
+				);
+			}
+		}
+
+		$picker.prop( 'disabled', false ).show();
+
+		if ( selectedTaxonomy ) {
+			$picker.val( selectedTaxonomy );
+		}
+	}
+
+	/**
+	 * Build minor terms for a specific taxonomy.
+	 */
+	function buildTaxonomyTerms( $condition, taxonomySlug, selectedMinor ) {
+		var $select = $condition.find( '.conditions-rule-minor' );
+		var data = ayudawp_wvc_conditions_data;
+
+		$select.empty();
+
+		if ( ! taxonomySlug ) {
+			// No taxonomy selected: show only "All taxonomy pages".
+			$select.append(
+				$( '<option>' ).val( '' ).text( decodeEntities( data.taxonomy[ 0 ][ 1 ] ) )
+			);
+			$select.prop( 'disabled', false );
+			return;
+		}
+
+		var terms = data.taxonomy_terms && data.taxonomy_terms[ taxonomySlug ];
+		if ( ! terms ) {
+			$select.prop( 'disabled', true );
+			return;
+		}
+
+		for ( var i = 0; i < terms.length; i++ ) {
+			$select.append(
+				$( '<option>' )
+					.val( terms[ i ][ 0 ] )
+					.text( decodeEntities( terms[ i ][ 1 ] ) )
+			);
+		}
+
+		$select.prop( 'disabled', false );
+
+		if ( selectedMinor ) {
+			$select.val( selectedMinor );
+		}
+	}
+
+	/**
+	 * Update "include children" checkbox visibility for taxonomy terms.
+	 */
+	function updateTaxonomyHasChildren( $condition, minorVal, hasChildren ) {
+		var $hasChildrenSpan = $condition.find( '.conditions-rule-has-children' );
+
+		if ( termHasChildren( minorVal ) ) {
+			$hasChildrenSpan.show();
+			if ( hasChildren ) {
+				$hasChildrenSpan.find( 'input[type="checkbox"]' ).prop( 'checked', true );
+			}
+		} else {
+			$hasChildrenSpan.hide().find( 'input[type="checkbox"]' ).prop( 'checked', false );
+		}
+	}
+
+	/**
 	 * Build minor condition options based on major selection.
 	 */
 	function buildMinorConditions( $condition ) {
 		var $select = $condition.find( '.conditions-rule-minor' );
+		var $picker = $condition.find( '.conditions-rule-taxonomy-picker' );
 		var major = $condition.attr( 'data-rule-major' ) || $condition.data( 'rule-major' ) || '';
 		var minor = $condition.attr( 'data-rule-minor' ) || $condition.data( 'rule-minor' ) || '';
 		var hasChildren = $condition.attr( 'data-rule-has-children' ) || $condition.data( 'rule-has-children' ) || '';
@@ -33,8 +159,22 @@
 		// Clear existing options.
 		$select.empty();
 
+		// Hide taxonomy picker unless needed.
+		$picker.hide().prop( 'disabled', true );
+
 		if ( ! major || 'post_type' === major ) {
 			$select.prop( 'disabled', true );
+			$condition.find( '.conditions-rule-has-children' ).hide()
+				.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+			return;
+		}
+
+		// Taxonomy: use cascading selector.
+		if ( 'taxonomy' === major ) {
+			var selectedTaxonomy = getTaxonomyFromMinor( minor );
+			buildTaxonomyPicker( $condition, selectedTaxonomy );
+			buildTaxonomyTerms( $condition, selectedTaxonomy, minor );
+			updateTaxonomyHasChildren( $condition, minor, hasChildren );
 			return;
 		}
 
@@ -52,7 +192,6 @@
 			val = majorData[ i ][ 1 ];
 
 			if ( Array.isArray( val ) ) {
-				// This is an optgroup.
 				$optgroup = $( '<optgroup>' ).attr( 'label', decodeEntities( key ) );
 
 				for ( j = 0; j < val.length; j++ ) {
@@ -67,7 +206,6 @@
 
 				$select.append( $optgroup );
 			} else {
-				// Regular option.
 				$select.append(
 					$( '<option>' )
 						.val( key )
@@ -78,12 +216,11 @@
 
 		$select.prop( 'disabled', false );
 
-		// Set selected value if we have one.
 		if ( minor ) {
 			$select.val( minor );
 		}
 
-		// Handle "has children" checkbox visibility.
+		// Handle "has children" checkbox for pages.
 		var $hasChildrenSpan = $condition.find( '.conditions-rule-has-children' );
 		if ( 'page' === major && typeof ayudawp_wvc_parent_pages !== 'undefined' ) {
 			var selectedMinor = $select.val();
@@ -129,7 +266,6 @@
 	 * Adjust widget margins when visibility panel is open (classic widgets screen only).
 	 */
 	function setWidgetMargin( $widget ) {
-		// Skip in customizer and block editor.
 		if ( $( 'body' ).hasClass( 'wp-customizer' ) || $( 'body' ).hasClass( 'block-editor-page' ) ) {
 			return;
 		}
@@ -183,8 +319,6 @@
 		}
 	}
 
-	// Use document for all event delegation to work in all contexts.
-
 	// Toggle visibility panel.
 	$( document ).on( 'click', 'a.display-options', function( e ) {
 		e.preventDefault();
@@ -201,10 +335,8 @@
 			setWidgetMargin( $widget );
 		}
 
-		// Set hidden field value.
 		if ( $button.hasClass( 'active' ) ) {
 			$widget.find( 'input[name="widget-conditions-visible"]' ).val( '1' );
-			// Initialize conditions when panel is opened.
 			initWidgetConditions( $widget );
 		} else {
 			$widget.find( 'input[name="widget-conditions-visible"]' ).val( '0' );
@@ -217,18 +349,33 @@
 		var $condition = $major.closest( '.condition' );
 		var majorVal = $major.val();
 
-		// Update data attribute.
 		$condition.attr( 'data-rule-major', majorVal );
 		$condition.attr( 'data-rule-minor', '' );
 
 		if ( majorVal ) {
 			buildMinorConditions( $condition );
 		} else {
-			var $minor = $condition.find( 'select.conditions-rule-minor' );
-			$minor.empty().prop( 'disabled', true );
+			$condition.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
+			$condition.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true );
 			$condition.find( '.conditions-rule-has-children' ).hide()
 				.find( 'input[type="checkbox"]' ).prop( 'checked', false );
 		}
+	} );
+
+	// Taxonomy picker change - rebuild minor with filtered terms.
+	$( document ).on( 'change', 'select.conditions-rule-taxonomy-picker', function() {
+		var $picker = $( this );
+		var $condition = $picker.closest( '.condition' );
+		var taxonomySlug = $picker.val();
+
+		var newMinor = taxonomySlug || '';
+		$condition.attr( 'data-rule-minor', newMinor );
+
+		buildTaxonomyTerms( $condition, taxonomySlug, newMinor );
+
+		// Hide children checkbox when taxonomy changes.
+		$condition.find( '.conditions-rule-has-children' ).hide()
+			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
 	} );
 
 	// Minor condition change.
@@ -238,12 +385,14 @@
 		var minorVal = $minor.val();
 		var majorVal = $condition.attr( 'data-rule-major' );
 
-		// Update data attribute.
 		$condition.attr( 'data-rule-minor', minorVal );
 
 		// Show/hide "has children" based on selection.
 		var $hasChildrenSpan = $condition.find( '.conditions-rule-has-children' );
+
 		if ( 'page' === majorVal && typeof ayudawp_wvc_parent_pages !== 'undefined' && minorVal in ayudawp_wvc_parent_pages ) {
+			$hasChildrenSpan.show();
+		} else if ( 'taxonomy' === majorVal && termHasChildren( minorVal ) ) {
 			$hasChildrenSpan.show();
 		} else {
 			$hasChildrenSpan.hide().find( 'input[type="checkbox"]' ).prop( 'checked', false );
@@ -257,7 +406,6 @@
 		var $condition = $( this ).closest( 'div.condition' );
 		var $clone = $condition.clone();
 
-		// Reset the cloned condition.
 		$clone
 			.attr( 'data-rule-major', '' )
 			.attr( 'data-rule-minor', '' )
@@ -265,6 +413,7 @@
 
 		$clone.find( 'select.conditions-rule-major' ).val( '' );
 		$clone.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
+		$clone.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true ).val( '' );
 		$clone.find( '.conditions-rule-has-children' ).hide()
 			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
 
@@ -281,10 +430,8 @@
 		var $conditions = $condition.closest( '.conditions' );
 		var $widget = $condition.closest( '.widget, .wp-block-legacy-widget__edit-form' );
 
-		// If this is the only condition, reset it instead of removing.
 		if ( $condition.is( ':first-child' ) && $condition.is( ':last-child' ) ) {
 			$condition.find( 'select.conditions-rule-major' ).val( '' ).trigger( 'change' );
-			// Close the visibility panel.
 			$widget.find( 'a.display-options' ).trigger( 'click' );
 		} else {
 			$condition.remove();
@@ -317,23 +464,20 @@
 
 	// Initialize on page load.
 	$( function() {
-		// Move visibility buttons in classic widgets.
 		$( '.widget' ).each( function() {
 			moveWidgetVisibilityButton( $( this ) );
 		} );
 	} );
 
-	// Handle newly added widgets.
 	$( document ).on( 'widget-added', function( e, $widget ) {
 		moveWidgetVisibilityButton( $widget );
 	} );
 
-	// Rebuild after widget update/sync.
 	$( document ).on( 'widget-updated widget-synced', function( e, $widget ) {
 		initWidgetConditions( $widget );
 	} );
 
-	// Schedule action change - show/hide date fields.
+	// Schedule action change.
 	$( document ).on( 'change', 'select.schedule-action-select', function() {
 		var $select = $( this );
 		var $scheduleSection = $select.closest( '.conditions-schedule' );
@@ -363,19 +507,16 @@
 		}
 	}
 
-	// No end date checkbox - toggle To row disabled state.
 	$( document ).on( 'change', 'input.schedule-no-end-checkbox', function() {
 		applyNoEndDateState( $( this ) );
 	} );
 
-	// Initialize no end date checkbox state on page load.
 	$( function() {
 		$( 'input.schedule-no-end-checkbox' ).each( function() {
 			applyNoEndDateState( $( this ) );
 		} );
 	} );
 
-	// Re-initialize after widget added/updated.
 	$( document ).on( 'widget-added widget-updated widget-synced', function( e, $widget ) {
 		$widget.find( 'input.schedule-no-end-checkbox' ).each( function() {
 			applyNoEndDateState( $( this ) );

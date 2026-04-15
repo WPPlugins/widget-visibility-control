@@ -82,6 +82,31 @@
 	color: #1e1e1e;
 }
 
+/* Taxonomy cascading picker */
+.wvc-rule-taxonomy-picker {
+	margin-top: 8px;
+}
+
+/* Include children checkbox */
+.wvc-rule-has-children {
+	margin-top: 8px;
+}
+
+.wvc-rule-has-children label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: #50575e;
+	cursor: pointer;
+}
+
+.wvc-rule-has-children input[type="checkbox"] {
+	margin: 0;
+	width: 16px;
+	height: 16px;
+}
+
 /* ==========================================================================
    Schedule Section - Block Editor
    ========================================================================== */

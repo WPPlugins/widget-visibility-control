@@ -176,6 +176,11 @@ class AyudaWP_Widget_Conditions {
 
 		$all_parents = self::get_parent_pages();
 		wp_localize_script( 'ayudawp-widget-conditions', 'ayudawp_wvc_parent_pages', $all_parents );
+
+		// Parent terms data for "include children" checkbox on taxonomy terms.
+		if ( ! empty( $conditions_data['taxonomy_parent_terms'] ) ) {
+			wp_localize_script( 'ayudawp-widget-conditions', 'ayudawp_wvc_parent_terms', $conditions_data['taxonomy_parent_terms'] );
+		}
 	}
 
 	/**
@@ -209,6 +214,11 @@ class AyudaWP_Widget_Conditions {
 
 		$all_parents = self::get_parent_pages();
 		wp_localize_script( 'ayudawp-widget-conditions', 'ayudawp_wvc_parent_pages', $all_parents );
+
+		// Parent terms data for "include children" checkbox on taxonomy terms.
+		if ( ! empty( $conditions_data['taxonomy_parent_terms'] ) ) {
+			wp_localize_script( 'ayudawp-widget-conditions', 'ayudawp_wvc_parent_terms', $conditions_data['taxonomy_parent_terms'] );
+		}
 	}
 
 	/**
@@ -343,15 +353,29 @@ class AyudaWP_Widget_Conditions {
 		$data['taxonomy']   = array();
 		$data['taxonomy'][] = array( '', __( 'All taxonomy pages', 'widget-visibility-control' ) );
 
+		// Taxonomy list for the cascading picker (slug => label).
+		$data['taxonomy_list'] = array();
+
+		// Terms indexed by taxonomy slug for cascading loading.
+		$data['taxonomy_terms'] = array();
+
+		// Terms that have children (for "include children" checkbox).
+		$data['taxonomy_parent_terms'] = array();
+
 		$taxonomy_args = apply_filters( 'ayudawp_wvc_taxonomy_args', array( '_builtin' => false ) );
 		$taxonomies    = get_taxonomies( $taxonomy_args, 'objects' );
 		usort( $taxonomies, array( __CLASS__, 'strcasecmp_name' ) );
 
+		$max_terms = (int) apply_filters( 'ayudawp_wvc_max_taxonomy_terms', 250 );
+
 		foreach ( $taxonomies as $taxonomy ) {
+			// Only check hierarchy for hierarchical taxonomies.
+			$is_hierarchical = $taxonomy->hierarchical;
+
 			$taxonomy_terms = get_terms(
 				array(
 					'taxonomy'   => $taxonomy->name,
-					'number'     => 250,
+					'number'     => $max_terms,
 					'hide_empty' => false,
 				)
 			);
@@ -364,11 +388,26 @@ class AyudaWP_Widget_Conditions {
 			$terms_options[] = array( $taxonomy->name, $taxonomy->labels->all_items );
 
 			foreach ( $taxonomy_terms as $term ) {
-				$terms_options[] = array( $taxonomy->name . '_tax_' . $term->term_id, $term->name );
+				$minor_value     = $taxonomy->name . '_tax_' . $term->term_id;
+				$terms_options[] = array( $minor_value, $term->name );
+
+				// Track terms that have children (hierarchical taxonomies only).
+				if ( $is_hierarchical && $term->parent > 0 ) {
+					$parent_minor = $taxonomy->name . '_tax_' . $term->parent;
+					$data['taxonomy_parent_terms'][ $parent_minor ] = true;
+				}
 			}
 
+			// Flat list for backwards compatibility.
 			$data['taxonomy'][] = array( $taxonomy->labels->name . ':', $terms_options );
+
+			// Indexed data for cascading UI.
+			$data['taxonomy_list'][]                    = array( $taxonomy->name, $taxonomy->labels->name );
+			$data['taxonomy_terms'][ $taxonomy->name ]  = $terms_options;
 		}
+
+		// Include parent pages data for "include children" in block editor.
+		$data['parent_pages'] = self::get_parent_pages();
 
 		return $data;
 	}
@@ -537,6 +576,10 @@ class AyudaWP_Widget_Conditions {
 								</select>
 
 								<?php echo esc_html_x( 'is', 'Condition: Page is Front page', 'widget-visibility-control' ); ?>
+
+								<select class="conditions-rule-taxonomy-picker" style="display: none;" disabled>
+									<option value=""><?php echo esc_html_x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ); ?></option>
+								</select>
 
 								<select class="conditions-rule-minor" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[rules_minor][]' ) ); ?>" <?php disabled( empty( $rule['major'] ) ); ?>>
 									<option value="<?php echo esc_attr( $rule['minor'] ); ?>" selected="selected"></option>
@@ -1336,14 +1379,39 @@ class AyudaWP_Widget_Conditions {
 			return false;
 		}
 
-		$term_id = self::maybe_get_split_term( $term[1], $term[0] );
+		$taxonomy_name = $term[0];
+		$term_id       = self::maybe_get_split_term( $term[1], $taxonomy_name );
 
-		if ( is_tax( $term[0], $term_id ) ) {
+		if ( is_tax( $taxonomy_name, $term_id ) ) {
 			return true;
 		}
 
-		if ( is_singular() && has_term( $term_id, $term[0] ) ) {
+		if ( is_singular() && has_term( $term_id, $taxonomy_name ) ) {
 			return true;
+		}
+
+		// Include child terms when "include children" is checked.
+		if ( ! empty( $rule['has_children'] ) && taxonomy_exists( $taxonomy_name ) && is_taxonomy_hierarchical( $taxonomy_name ) ) {
+			$child_term_ids = get_term_children( $term_id, $taxonomy_name );
+
+			if ( ! is_wp_error( $child_term_ids ) && ! empty( $child_term_ids ) ) {
+				// Check if we're on a taxonomy archive of a child term.
+				if ( is_tax( $taxonomy_name ) ) {
+					$queried = get_queried_object();
+					if ( $queried && isset( $queried->term_id ) && in_array( (int) $queried->term_id, $child_term_ids, true ) ) {
+						return true;
+					}
+				}
+
+				// Check if a singular post has any child term.
+				if ( is_singular() ) {
+					foreach ( $child_term_ids as $child_id ) {
+						if ( has_term( $child_id, $taxonomy_name ) ) {
+							return true;
+						}
+					}
+				}
+			}
 		}
 
 		return false;

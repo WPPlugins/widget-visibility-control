@@ -1,10 +1,12 @@
 /**
  * Widget Visibility Control - Block Editor
  *
+ * Labels are passed from PHP via wp_localize_script (ayudawp_wvc_labels).
+ *
  * @package ayudawp/widget-visibility-control
  */
 
-/* global wp, ayudawp_wvc_conditions_data */
+/* global wp, ayudawp_wvc_conditions_data, ayudawp_wvc_labels */
 
 ( function() {
 	'use strict';
@@ -16,8 +18,7 @@
 		typeof wp.components === 'undefined' ||
 		typeof wp.compose === 'undefined' ||
 		typeof wp.data === 'undefined' ||
-		typeof wp.hooks === 'undefined' ||
-		typeof wp.i18n === 'undefined' ) {
+		typeof wp.hooks === 'undefined' ) {
 		return;
 	}
 
@@ -25,16 +26,18 @@
 	var Fragment = wp.element.Fragment;
 	var useCallback = wp.element.useCallback;
 	var useMemo = wp.element.useMemo;
-	var InspectorAdvancedControls = wp.blockEditor.InspectorAdvancedControls;
+	var InspectorControls = wp.blockEditor.InspectorControls;
 	var SelectControl = wp.components.SelectControl;
 	var Button = wp.components.Button;
 	var ToggleControl = wp.components.ToggleControl;
 	var BaseControl = wp.components.BaseControl;
+	var PanelBody = wp.components.PanelBody;
 	var createHigherOrderComponent = wp.compose.createHigherOrderComponent;
 	var useSelect = wp.data.useSelect;
 	var addFilter = wp.hooks.addFilter;
-	var __ = wp.i18n.__;
-	var _x = wp.i18n._x;
+
+	// Labels from PHP.
+	var L = ayudawp_wvc_labels;
 
 	var htmlUnescapes = {
 		'&amp;': '&',
@@ -100,40 +103,156 @@
 		return result;
 	}
 
+	/**
+	 * Extract taxonomy slug from a minor value.
+	 */
+	function getTaxonomyFromMinor( minor ) {
+		if ( ! minor ) {
+			return '';
+		}
+		var data = ayudawp_wvc_conditions_data;
+		if ( ! data || ! data.taxonomy_terms ) {
+			return '';
+		}
+
+		if ( data.taxonomy_terms[ minor ] ) {
+			return minor;
+		}
+
+		var parts = minor.split( '_tax_' );
+		if ( parts.length === 2 && data.taxonomy_terms[ parts[ 0 ] ] ) {
+			return parts[ 0 ];
+		}
+
+		return '';
+	}
+
+	/**
+	 * Build taxonomy picker options from taxonomy_list data.
+	 */
+	function buildTaxonomyPickerOptions() {
+		var data = ayudawp_wvc_conditions_data;
+		var options = [
+			{ label: L.select_taxonomy, value: '' }
+		];
+
+		if ( data.taxonomy_list ) {
+			for ( var i = 0; i < data.taxonomy_list.length; i++ ) {
+				options.push( {
+					label: unescape( data.taxonomy_list[ i ][ 1 ] ),
+					value: data.taxonomy_list[ i ][ 0 ]
+				} );
+			}
+		}
+
+		return options;
+	}
+
+	/**
+	 * Build term options for a specific taxonomy.
+	 */
+	function buildTaxonomyTermOptions( taxonomySlug ) {
+		var data = ayudawp_wvc_conditions_data;
+
+		if ( ! taxonomySlug ) {
+			return [ { label: unescape( data.taxonomy[ 0 ][ 1 ] ), value: '' } ];
+		}
+
+		var terms = data.taxonomy_terms && data.taxonomy_terms[ taxonomySlug ];
+		if ( ! terms ) {
+			return [];
+		}
+
+		var options = [];
+		for ( var i = 0; i < terms.length; i++ ) {
+			options.push( {
+				label: unescape( terms[ i ][ 1 ] ),
+				value: terms[ i ][ 0 ]
+			} );
+		}
+
+		return options;
+	}
+
+	/**
+	 * Check if a minor value corresponds to a parent page.
+	 */
+	function pageHasChildren( minorVal ) {
+		var data = ayudawp_wvc_conditions_data;
+		if ( data.parent_pages && minorVal in data.parent_pages ) {
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Check if a minor value corresponds to a parent taxonomy term.
+	 */
+	function termHasChildren( minorVal ) {
+		var data = ayudawp_wvc_conditions_data;
+		if ( data.taxonomy_parent_terms && minorVal in data.taxonomy_parent_terms ) {
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Check if a rule should show the "include children" checkbox.
+	 */
+	function shouldShowHasChildren( rule ) {
+		if ( ! rule.major || ! rule.minor ) {
+			return false;
+		}
+		if ( 'page' === rule.major ) {
+			return pageHasChildren( rule.minor );
+		}
+		if ( 'taxonomy' === rule.major ) {
+			return termHasChildren( rule.minor );
+		}
+		return false;
+	}
+
 	function VisibilityRule( props ) {
 		var rule = props.rule;
 		var onDelete = props.onDelete;
 		var setMajor = props.setMajor;
 		var setMinor = props.setMinor;
+		var setHasChildren = props.setHasChildren;
 
 		var majorOptions = [
-			{ label: __( '-- Select --', 'widget-visibility-control' ), value: '' },
-			{ label: __( 'Category', 'widget-visibility-control' ), value: 'category' },
-			{ label: __( 'Author', 'widget-visibility-control' ), value: 'author' },
-			{ label: __( 'User', 'widget-visibility-control' ), value: 'loggedin' },
-			{ label: __( 'Role', 'widget-visibility-control' ), value: 'role' },
-			{ label: __( 'Tag', 'widget-visibility-control' ), value: 'tag' },
-			{ label: __( 'Date', 'widget-visibility-control' ), value: 'date' },
-			{ label: __( 'Page', 'widget-visibility-control' ), value: 'page' }
+			{ label: L.select, value: '' },
+			{ label: L.category, value: 'category' },
+			{ label: L.author, value: 'author' },
+			{ label: L.user, value: 'loggedin' },
+			{ label: L.role, value: 'role' },
+			{ label: L.tag, value: 'tag' },
+			{ label: L.date, value: 'date' },
+			{ label: L.page, value: 'page' }
 		];
 
 		if ( ayudawp_wvc_conditions_data.taxonomy && ayudawp_wvc_conditions_data.taxonomy.length > 1 ) {
-			majorOptions.push( { label: __( 'Taxonomy', 'widget-visibility-control' ), value: 'taxonomy' } );
+			majorOptions.push( { label: L.taxonomy, value: 'taxonomy' } );
 		}
 
+		// Taxonomy cascading logic.
+		var isTaxonomy = rule.major === 'taxonomy';
+		var selectedTaxonomy = isTaxonomy ? getTaxonomyFromMinor( rule.minor ) : '';
 		var minorOptions = [];
-		if ( rule.major && ayudawp_wvc_conditions_data[ rule.major ] ) {
+
+		if ( isTaxonomy ) {
+			minorOptions = buildTaxonomyTermOptions( selectedTaxonomy );
+		} else if ( rule.major && ayudawp_wvc_conditions_data[ rule.major ] ) {
 			minorOptions = buildOptions( ayudawp_wvc_conditions_data[ rule.major ] );
 		}
 
+		var showHasChildren = shouldShowHasChildren( rule );
+
 		return el( 'div', { className: 'wvc-rule' },
 			el( 'div', { className: 'wvc-rule-major' },
-				el( 'span', { className: 'wvc-if' },
-					_x( 'If', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' )
-				),
+				el( 'span', { className: 'wvc-if' }, L[ 'if' ] ),
 				el( 'div', { className: 'wvc-select' },
 					el( SelectControl, {
-						label: __( 'Major Rule', 'widget-visibility-control' ),
+						label: L.select,
 						hideLabelFromVision: true,
 						value: rule.major || '',
 						options: majorOptions,
@@ -142,13 +261,26 @@
 					} )
 				)
 			),
-			rule.major && el( 'div', { className: 'wvc-rule-minor' },
-				el( 'span', { className: 'wvc-is' },
-					_x( 'is', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' )
-				),
+			// Taxonomy picker.
+			isTaxonomy && el( 'div', { className: 'wvc-rule-taxonomy-picker' },
 				el( 'div', { className: 'wvc-select' },
 					el( SelectControl, {
-						label: __( 'Minor Rule', 'widget-visibility-control' ),
+						label: L.taxonomy,
+						hideLabelFromVision: true,
+						value: selectedTaxonomy,
+						options: buildTaxonomyPickerOptions(),
+						onChange: function( taxSlug ) {
+							setMinor( taxSlug || '' );
+						},
+						__nextHasNoMarginBottom: true
+					} )
+				)
+			),
+			rule.major && el( 'div', { className: 'wvc-rule-minor' },
+				el( 'span', { className: 'wvc-is' }, L.is ),
+				el( 'div', { className: 'wvc-select' },
+					el( SelectControl, {
+						label: L.is,
 						hideLabelFromVision: true,
 						value: rule.minor || '',
 						options: minorOptions,
@@ -157,12 +289,25 @@
 					} )
 				)
 			),
+			// Include children checkbox.
+			showHasChildren && el( 'div', { className: 'wvc-rule-has-children' },
+				el( 'label', null,
+					el( 'input', {
+						type: 'checkbox',
+						checked: !! rule.has_children,
+						onChange: function( e ) {
+							setHasChildren( e.target.checked );
+						}
+					} ),
+					L.include_children
+				)
+			),
 			el( 'div', { className: 'wvc-delete-rule' },
 				el( Button, {
 					onClick: onDelete,
 					isSmall: true,
 					variant: 'secondary'
-				}, _x( 'Remove', 'Remove visibility rule', 'widget-visibility-control' ) )
+				}, L.remove )
 			)
 		);
 	}
@@ -182,9 +327,6 @@
 		}, conditions );
 	}
 
-	/**
-	 * Get default schedule object.
-	 */
 	function getDefaultSchedule( schedule ) {
 		return Object.assign( {
 			enabled: false,
@@ -195,9 +337,6 @@
 		}, schedule || {} );
 	}
 
-	/**
-	 * Parse a date string into components.
-	 */
 	function parseScheduleDate( dateString ) {
 		var now = new Date();
 		var defaults = {
@@ -226,17 +365,11 @@
 		};
 	}
 
-	/**
-	 * Build date string from components.
-	 */
 	function buildDateString( year, month, day, hour, minute ) {
 		var pad = function( n ) { return n < 10 ? '0' + n : '' + n; };
 		return year + '-' + pad( month ) + '-' + pad( day ) + ' ' + pad( hour ) + ':' + pad( minute );
 	}
 
-	/**
-	 * Generate year options.
-	 */
 	function getYearOptions() {
 		var options = [];
 		var currentYear = new Date().getFullYear();
@@ -246,32 +379,13 @@
 		return options;
 	}
 
-	/**
-	 * Generate month options.
-	 */
 	function getMonthOptions() {
-		var months = [
-			__( 'Jan', 'widget-visibility-control' ),
-			__( 'Feb', 'widget-visibility-control' ),
-			__( 'Mar', 'widget-visibility-control' ),
-			__( 'Apr', 'widget-visibility-control' ),
-			__( 'May', 'widget-visibility-control' ),
-			__( 'Jun', 'widget-visibility-control' ),
-			__( 'Jul', 'widget-visibility-control' ),
-			__( 'Aug', 'widget-visibility-control' ),
-			__( 'Sep', 'widget-visibility-control' ),
-			__( 'Oct', 'widget-visibility-control' ),
-			__( 'Nov', 'widget-visibility-control' ),
-			__( 'Dec', 'widget-visibility-control' )
-		];
+		var months = L.months || [];
 		return months.map( function( name, i ) {
 			return { label: name, value: i + 1 };
 		} );
 	}
 
-	/**
-	 * Generate day options.
-	 */
 	function getDayOptions() {
 		var options = [];
 		for ( var d = 1; d <= 31; d++ ) {
@@ -280,9 +394,6 @@
 		return options;
 	}
 
-	/**
-	 * Generate hour options.
-	 */
 	function getHourOptions() {
 		var options = [];
 		for ( var h = 0; h <= 23; h++ ) {
@@ -291,9 +402,6 @@
 		return options;
 	}
 
-	/**
-	 * Generate minute options (every 5 minutes).
-	 */
 	function getMinuteOptions() {
 		var options = [];
 		for ( var m = 0; m <= 59; m += 5 ) {
@@ -327,15 +435,13 @@
 		var updateFromDate = function( key, value ) {
 			var parts = Object.assign( {}, fromParts );
 			parts[ key ] = parseInt( value, 10 );
-			var newFrom = buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute );
-			updateSchedule( 'from', newFrom );
+			updateSchedule( 'from', buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute ) );
 		};
 
 		var updateToDate = function( key, value ) {
 			var parts = Object.assign( {}, toParts );
 			parts[ key ] = parseInt( value, 10 );
-			var newTo = buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute );
-			updateSchedule( 'to', newTo );
+			updateSchedule( 'to', buildDateString( parts.year, parts.month, parts.day, parts.hour, parts.minute ) );
 		};
 
 		var toggleNoEndDate = function( checked ) {
@@ -343,127 +449,40 @@
 		};
 
 		return el( 'div', { className: 'wvc-schedule' },
-			el( 'div', { className: 'wvc-schedule-header' },
-				__( 'Time Schedule', 'widget-visibility-control' )
-			),
+			el( 'div', { className: 'wvc-schedule-header' }, L.schedule ),
 			el( SelectControl, {
 				className: 'wvc-schedule-action',
-				label: __( 'Schedule Action', 'widget-visibility-control' ),
+				label: L.schedule,
 				hideLabelFromVision: true,
 				value: schedule.action || '',
 				options: [
-					{ label: __( '-- No schedule --', 'widget-visibility-control' ), value: '' },
-					{ label: __( 'Show only during period', 'widget-visibility-control' ), value: 'show' },
-					{ label: __( 'Hide during period', 'widget-visibility-control' ), value: 'hide' }
+					{ label: L.no_schedule, value: '' },
+					{ label: L.show_during, value: 'show' },
+					{ label: L.hide_during, value: 'hide' }
 				],
 				onChange: function( value ) { updateSchedule( 'action', value ); },
 				__nextHasNoMarginBottom: true
 			} ),
 			schedule.action && el( 'div', { className: 'wvc-schedule-dates' },
 				el( 'div', { className: 'wvc-schedule-row' },
-					el( 'span', { className: 'wvc-schedule-label' }, __( 'From:', 'widget-visibility-control' ) ),
-					el( SelectControl, {
-						className: 'wvc-schedule-day',
-						label: __( 'Day', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: fromParts.day,
-						options: getDayOptions(),
-						onChange: function( v ) { updateFromDate( 'day', v ); },
-						__nextHasNoMarginBottom: true
-					} ),
-					el( SelectControl, {
-						className: 'wvc-schedule-month',
-						label: __( 'Month', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: fromParts.month,
-						options: getMonthOptions(),
-						onChange: function( v ) { updateFromDate( 'month', v ); },
-						__nextHasNoMarginBottom: true
-					} ),
-					el( SelectControl, {
-						className: 'wvc-schedule-year',
-						label: __( 'Year', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: fromParts.year,
-						options: getYearOptions(),
-						onChange: function( v ) { updateFromDate( 'year', v ); },
-						__nextHasNoMarginBottom: true
-					} ),
+					el( 'span', { className: 'wvc-schedule-label' }, L.from ),
+					el( SelectControl, { className: 'wvc-schedule-day', label: L.from, hideLabelFromVision: true, value: fromParts.day, options: getDayOptions(), onChange: function( v ) { updateFromDate( 'day', v ); }, __nextHasNoMarginBottom: true } ),
+					el( SelectControl, { className: 'wvc-schedule-month', label: L.from, hideLabelFromVision: true, value: fromParts.month, options: getMonthOptions(), onChange: function( v ) { updateFromDate( 'month', v ); }, __nextHasNoMarginBottom: true } ),
+					el( SelectControl, { className: 'wvc-schedule-year', label: L.from, hideLabelFromVision: true, value: fromParts.year, options: getYearOptions(), onChange: function( v ) { updateFromDate( 'year', v ); }, __nextHasNoMarginBottom: true } ),
 					el( 'span', { className: 'wvc-schedule-at' }, '@' ),
-					el( SelectControl, {
-						className: 'wvc-schedule-hour',
-						label: __( 'Hour', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: fromParts.hour,
-						options: getHourOptions(),
-						onChange: function( v ) { updateFromDate( 'hour', v ); },
-						__nextHasNoMarginBottom: true
-					} ),
+					el( SelectControl, { className: 'wvc-schedule-hour', label: L.from, hideLabelFromVision: true, value: fromParts.hour, options: getHourOptions(), onChange: function( v ) { updateFromDate( 'hour', v ); }, __nextHasNoMarginBottom: true } ),
 					el( 'span', { className: 'wvc-schedule-colon' }, ':' ),
-					el( SelectControl, {
-						className: 'wvc-schedule-minute',
-						label: __( 'Minute', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: fromParts.minute,
-						options: getMinuteOptions(),
-						onChange: function( v ) { updateFromDate( 'minute', v ); },
-						__nextHasNoMarginBottom: true
-					} )
+					el( SelectControl, { className: 'wvc-schedule-minute', label: L.from, hideLabelFromVision: true, value: fromParts.minute, options: getMinuteOptions(), onChange: function( v ) { updateFromDate( 'minute', v ); }, __nextHasNoMarginBottom: true } )
 				),
 				el( 'div', { className: 'wvc-schedule-row wvc-schedule-row-to' + ( noEndDate ? ' wvc-schedule-row-disabled' : '' ) },
-					el( 'span', { className: 'wvc-schedule-label' }, __( 'To:', 'widget-visibility-control' ) ),
-					el( SelectControl, {
-						className: 'wvc-schedule-day',
-						label: __( 'Day', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: toParts.day,
-						options: getDayOptions(),
-						onChange: function( v ) { updateToDate( 'day', v ); },
-						disabled: noEndDate,
-						__nextHasNoMarginBottom: true
-					} ),
-					el( SelectControl, {
-						className: 'wvc-schedule-month',
-						label: __( 'Month', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: toParts.month,
-						options: getMonthOptions(),
-						onChange: function( v ) { updateToDate( 'month', v ); },
-						disabled: noEndDate,
-						__nextHasNoMarginBottom: true
-					} ),
-					el( SelectControl, {
-						className: 'wvc-schedule-year',
-						label: __( 'Year', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: toParts.year,
-						options: getYearOptions(),
-						onChange: function( v ) { updateToDate( 'year', v ); },
-						disabled: noEndDate,
-						__nextHasNoMarginBottom: true
-					} ),
+					el( 'span', { className: 'wvc-schedule-label' }, L.to ),
+					el( SelectControl, { className: 'wvc-schedule-day', label: L.to, hideLabelFromVision: true, value: toParts.day, options: getDayOptions(), onChange: function( v ) { updateToDate( 'day', v ); }, disabled: noEndDate, __nextHasNoMarginBottom: true } ),
+					el( SelectControl, { className: 'wvc-schedule-month', label: L.to, hideLabelFromVision: true, value: toParts.month, options: getMonthOptions(), onChange: function( v ) { updateToDate( 'month', v ); }, disabled: noEndDate, __nextHasNoMarginBottom: true } ),
+					el( SelectControl, { className: 'wvc-schedule-year', label: L.to, hideLabelFromVision: true, value: toParts.year, options: getYearOptions(), onChange: function( v ) { updateToDate( 'year', v ); }, disabled: noEndDate, __nextHasNoMarginBottom: true } ),
 					el( 'span', { className: 'wvc-schedule-at' }, '@' ),
-					el( SelectControl, {
-						className: 'wvc-schedule-hour',
-						label: __( 'Hour', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: toParts.hour,
-						options: getHourOptions(),
-						onChange: function( v ) { updateToDate( 'hour', v ); },
-						disabled: noEndDate,
-						__nextHasNoMarginBottom: true
-					} ),
+					el( SelectControl, { className: 'wvc-schedule-hour', label: L.to, hideLabelFromVision: true, value: toParts.hour, options: getHourOptions(), onChange: function( v ) { updateToDate( 'hour', v ); }, disabled: noEndDate, __nextHasNoMarginBottom: true } ),
 					el( 'span', { className: 'wvc-schedule-colon' }, ':' ),
-					el( SelectControl, {
-						className: 'wvc-schedule-minute',
-						label: __( 'Minute', 'widget-visibility-control' ),
-						hideLabelFromVision: true,
-						value: toParts.minute,
-						options: getMinuteOptions(),
-						onChange: function( v ) { updateToDate( 'minute', v ); },
-						disabled: noEndDate,
-						__nextHasNoMarginBottom: true
-					} )
+					el( SelectControl, { className: 'wvc-schedule-minute', label: L.to, hideLabelFromVision: true, value: toParts.minute, options: getMinuteOptions(), onChange: function( v ) { updateToDate( 'minute', v ); }, disabled: noEndDate, __nextHasNoMarginBottom: true } )
 				),
 				el( 'div', { className: 'wvc-schedule-no-end-date' },
 					el( 'label', { className: 'wvc-schedule-no-end-label' },
@@ -472,7 +491,7 @@
 							checked: noEndDate,
 							onChange: function( e ) { toggleNoEndDate( e.target.checked ); }
 						} ),
-						__( 'No end date', 'widget-visibility-control' )
+						L.no_end_date
 					)
 				)
 			)
@@ -540,14 +559,15 @@
 
 			var setMajor = useCallback( function( index, majorValue ) {
 				var minorValue = '';
-				if ( majorValue && ayudawp_wvc_conditions_data[ majorValue ] && ayudawp_wvc_conditions_data[ majorValue ].length > 0 ) {
+				// For taxonomy, don't auto-set minor (cascading picker handles it).
+				if ( majorValue && majorValue !== 'taxonomy' && ayudawp_wvc_conditions_data[ majorValue ] && ayudawp_wvc_conditions_data[ majorValue ].length > 0 ) {
 					minorValue = ayudawp_wvc_conditions_data[ majorValue ][ 0 ][ 0 ];
 				}
 
 				setAttributes( {
 					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
 						rules: rules.slice( 0, index ).concat( [
-							Object.assign( {}, rules[ index ], { major: majorValue, minor: minorValue } )
+							{ major: majorValue, minor: minorValue }
 						] ).concat( rules.slice( index + 1 ) )
 					} )
 				} );
@@ -557,7 +577,17 @@
 				setAttributes( {
 					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
 						rules: rules.slice( 0, index ).concat( [
-							Object.assign( {}, rules[ index ], { minor: value } )
+							Object.assign( {}, rules[ index ], { minor: value, has_children: false } )
+						] ).concat( rules.slice( index + 1 ) )
+					} )
+				} );
+			}, [ rules, setAttributes, conditions ] );
+
+			var setHasChildren = useCallback( function( index, checked ) {
+				setAttributes( {
+					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
+						rules: rules.slice( 0, index ).concat( [
+							Object.assign( {}, rules[ index ], { has_children: checked } )
 						] ).concat( rules.slice( index + 1 ) )
 					} )
 				} );
@@ -577,15 +607,14 @@
 				mainRender = el( BaseControl, {
 					id: 'wvc-wrapper',
 					className: 'wvc-wrapper',
-					label: __( 'Visibility', 'widget-visibility-control' ),
-					help: __( 'No visibility rules yet. Add a rule to control when this block is shown.', 'widget-visibility-control' ),
+					help: L.no_rules_help,
 					__nextHasNoMarginBottom: true
 				},
 					el( Button, {
 						variant: 'secondary',
 						onClick: addNewRule,
 						className: 'wvc-add-new-rule'
-					}, __( 'Add new rule', 'widget-visibility-control' ) ),
+					}, L.add_new_rule ),
 					el( ScheduleControls, {
 						schedule: schedule,
 						onChange: setSchedule
@@ -598,24 +627,24 @@
 						rule: rule,
 						onDelete: function() { deleteRule( i ); },
 						setMajor: function( value ) { setMajor( i, value ); },
-						setMinor: function( value ) { setMinor( i, value ); }
+						setMinor: function( value ) { setMinor( i, value ); },
+						setHasChildren: function( checked ) { setHasChildren( i, checked ); }
 					} );
 				} );
 
 				mainRender = el( BaseControl, {
 					className: 'wvc-wrapper',
 					id: 'wvc-wrapper',
-					label: __( 'Visibility', 'widget-visibility-control' ),
 					__nextHasNoMarginBottom: true
 				},
 					el( SelectControl, {
 						className: 'wvc-show-hide',
-						label: __( 'Action', 'widget-visibility-control' ),
+						label: L.visibility,
 						hideLabelFromVision: true,
 						value: attributes.conditions ? attributes.conditions.action : 'show',
 						options: [
-							{ label: __( 'Show this block', 'widget-visibility-control' ), value: 'show' },
-							{ label: __( 'Hide this block', 'widget-visibility-control' ), value: 'hide' }
+							{ label: L.show_block, value: 'show' },
+							{ label: L.hide_block, value: 'hide' }
 						],
 						onChange: setAction,
 						__nextHasNoMarginBottom: true
@@ -623,7 +652,7 @@
 					rulesElements,
 					rules.length > 1 && el( ToggleControl, {
 						className: 'wvc-match-all',
-						label: __( 'Match all rules', 'widget-visibility-control' ),
+						label: L.match_all,
 						checked: conditions.match_all === '1',
 						onChange: toggleMatchAll,
 						__nextHasNoMarginBottom: true
@@ -631,7 +660,7 @@
 					el( Button, {
 						variant: 'secondary',
 						onClick: addNewRule
-					}, __( 'Add new rule', 'widget-visibility-control' ) ),
+					}, L.add_new_rule ),
 					el( ScheduleControls, {
 						schedule: schedule,
 						onChange: setSchedule
@@ -642,16 +671,16 @@
 			return el( Fragment, {},
 				el( BlockEdit, props ),
 				isSelected && isTopLevelWidgetBlock && blockHasVisibilitySettings( name ) &&
-					el( InspectorAdvancedControls, {}, mainRender ),
+					el( InspectorControls, {},
+						el( PanelBody, { title: L.visibility, initialOpen: true },
+							mainRender
+						)
+					),
 				isSelected && ! isTopLevelWidgetBlock && blockHasVisibilitySettings( name ) &&
-					el( InspectorAdvancedControls, {},
-						el( BaseControl, {
-							id: 'wvc-wrapper',
-							className: 'wvc-wrapper',
-							label: __( 'Visibility', 'widget-visibility-control' ),
-							help: __( 'Select the top level block to apply visibility rules.', 'widget-visibility-control' ),
-							__nextHasNoMarginBottom: true
-						} )
+					el( InspectorControls, {},
+						el( PanelBody, { title: L.visibility, initialOpen: false },
+							el( 'p', null, L.top_level_help )
+						)
 					)
 			);
 		};

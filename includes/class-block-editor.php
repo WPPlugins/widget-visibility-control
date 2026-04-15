@@ -53,7 +53,7 @@ class AyudaWP_Block_Editor {
 		wp_enqueue_script(
 			'ayudawp-wvc-editor',
 			AYUDAWP_WVC_PLUGIN_URL . 'assets/js/editor.js',
-			array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-compose', 'wp-data', 'wp-hooks', 'wp-i18n' ),
+			array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-compose', 'wp-data', 'wp-hooks' ),
 			AYUDAWP_WVC_VERSION,
 			true
 		);
@@ -61,14 +61,54 @@ class AyudaWP_Block_Editor {
 		$conditions_data = AyudaWP_Widget_Conditions::get_conditions_data();
 		wp_localize_script( 'ayudawp-wvc-editor', 'ayudawp_wvc_conditions_data', $conditions_data );
 
+		// All translatable labels for the block editor JS.
+		$labels = array(
+			'select'              => _x( '-- Select --', 'Dropdown default option', 'widget-visibility-control' ),
+			'category'            => __( 'Category', 'widget-visibility-control' ),
+			'author'              => __( 'Author', 'widget-visibility-control' ),
+			'user'                => __( 'User', 'widget-visibility-control' ),
+			'role'                => __( 'Role', 'widget-visibility-control' ),
+			'tag'                 => __( 'Tag', 'widget-visibility-control' ),
+			'date'                => __( 'Date', 'widget-visibility-control' ),
+			'page'                => __( 'Page', 'widget-visibility-control' ),
+			'taxonomy'            => __( 'Taxonomy', 'widget-visibility-control' ),
+			'select_taxonomy'     => _x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ),
+			'if'                  => _x( 'If', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' ),
+			'is'                  => _x( 'is', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' ),
+			'remove'              => _x( 'Remove', 'Remove visibility rule', 'widget-visibility-control' ),
+			'include_children'    => __( 'Include children', 'widget-visibility-control' ),
+			'visibility'          => __( 'Visibility', 'widget-visibility-control' ),
+			'no_rules_help'       => __( 'No visibility rules yet. Add a rule to control when this block is shown.', 'widget-visibility-control' ),
+			'add_new_rule'        => __( 'Add new rule', 'widget-visibility-control' ),
+			'show_block'          => __( 'Show this block', 'widget-visibility-control' ),
+			'hide_block'          => __( 'Hide this block', 'widget-visibility-control' ),
+			'match_all'           => __( 'Match all rules', 'widget-visibility-control' ),
+			'top_level_help'      => __( 'Select the top level block to apply visibility rules.', 'widget-visibility-control' ),
+			'schedule'            => __( 'Time Schedule', 'widget-visibility-control' ),
+			'no_schedule'         => __( '-- No schedule --', 'widget-visibility-control' ),
+			'show_during'         => __( 'Show only during period', 'widget-visibility-control' ),
+			'hide_during'         => __( 'Hide during period', 'widget-visibility-control' ),
+			'from'                => __( 'From:', 'widget-visibility-control' ),
+			'to'                  => __( 'To:', 'widget-visibility-control' ),
+			'no_end_date'         => __( 'No end date', 'widget-visibility-control' ),
+		);
+
+		// Month names from WordPress locale.
+		global $wp_locale;
+		$months = array();
+		for ( $m = 1; $m <= 12; $m++ ) {
+			$months[] = $wp_locale->get_month_abbrev( $wp_locale->get_month( $m ) );
+		}
+		$labels['months'] = $months;
+
+		wp_localize_script( 'ayudawp-wvc-editor', 'ayudawp_wvc_labels', $labels );
+
 		wp_enqueue_style(
 			'ayudawp-wvc-editor',
 			AYUDAWP_WVC_PLUGIN_URL . 'assets/css/editor.css',
 			array(),
 			AYUDAWP_WVC_VERSION
 		);
-
-		wp_set_script_translations( 'ayudawp-wvc-editor', 'widget-visibility-control' );
 	}
 
 	/**

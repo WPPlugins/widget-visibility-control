@@ -4,7 +4,7 @@ Tags: widget, visibility, jetpack, conditional, blocks
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.2
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,6 +20,8 @@ This plugin gives you control over where your widgets appear:
 
 * **Page targeting** - Show widgets on the front page, blog page, specific pages, or 404 error page
 * **Content targeting** - Display widgets only on certain categories, tags, or custom taxonomies
+* **Cascading taxonomy selector** - Quickly find terms in sites with many taxonomies (WooCommerce friendly)
+* **Include child terms** - Match child terms automatically for hierarchical taxonomies
 * **User targeting** - Show different widgets to logged-in users vs. visitors
 * **Role-based display** - Target specific user roles (administrators, editors, subscribers, etc.)
 * **Author pages** - Control visibility on author archive pages
@@ -77,7 +79,7 @@ If you've been using Jetpack just for widget visibility and want to reduce your 
 The location of visibility settings depends on your widget editing interface:
 
 **In Appearance > Widgets (block editor):**
-When using native block widgets, select any block in a widget area, then look in the right sidebar under **Advanced > Visibility**. Here you can add rules to show or hide the block.
+When using native block widgets, select any block in a widget area, then look in the right sidebar for the **Visibility** panel. Here you can add rules to show or hide the block.
 
 **In Appearance > Widgets (with Classic Widgets plugin):**
 If you have the Classic Widgets plugin active, click the **"Visibility"** button that appears below each widget's settings.
@@ -96,7 +98,7 @@ When you add a Legacy Widget block, expand the widget settings and you'll find t
 
 Yes! Widget Visibility Control works with all widget editing interfaces:
 
-* **Block-based widgets** (Appearance > Widgets): Visibility settings appear in the block's Advanced panel in the right sidebar.
+* **Block-based widgets** (Appearance > Widgets): Visibility settings appear in the **Visibility** panel in the right sidebar.
 * **Legacy Widgets** in the block editor: The classic "Visibility" button appears within the legacy widget interface.
 * **Classic Widgets plugin**: If you prefer the traditional widget interface, the "Visibility" button appears below each widget.
 * **Customizer** (Appearance > Customize > Widgets): Always uses the classic "Visibility" button interface.
@@ -149,6 +151,12 @@ You can configure:
 
 The schedule uses your WordPress timezone setting (Settings > General). If you also have visibility rules configured (like "show only on homepage"), both conditions must be met - the widget will only appear on the homepage AND within the scheduled time range.
 
+= How does the taxonomy selector work on sites with many taxonomies? =
+
+When you select "Taxonomy" as a condition, a second dropdown appears where you pick the specific taxonomy (e.g., Product Category, Color, Size). Only then does the third dropdown show the terms for that taxonomy. This cascading approach makes it much faster to find the right term on WooCommerce sites or any site with many custom taxonomies.
+
+For hierarchical taxonomies, you can also check "Include children" to automatically match all child terms of the selected term.
+
 == Screenshots ==
 
 1. Visibility Options settings on classic widgets
@@ -157,6 +165,15 @@ The schedule uses your WordPress timezone setting (Settings > General). If you a
 4. Settings page with data management options
 
 == Changelog ==
+
+= 1.2.0 =
+* New: Cascading taxonomy selector - pick a taxonomy first, then its terms (much faster on WooCommerce sites with many taxonomies and attributes)
+* New: "Include children" checkbox for hierarchical taxonomy terms - match child terms automatically
+* New: "Include children" checkbox now also available in the block editor for pages (parity with classic widgets)
+* New: Filter `ayudawp_wvc_max_taxonomy_terms` to control the maximum number of terms loaded per taxonomy (default 250)
+* Improved: Taxonomy data is now indexed by slug for faster client-side lookups
+* Improved: Visibility panel moved from Advanced section to its own panel in the block editor sidebar (much easier to find)
+* Improved: Block editor labels now loaded from PHP via wp_localize_script for better translation support
 
 = 1.1.2 =
 Tested up to WordPress 7.0
@@ -196,6 +213,9 @@ Tested up to WordPress 7.0
 
 == Upgrade Notice ==
 
+= 1.2.0 =
+New cascading taxonomy selector for WooCommerce sites with many taxonomies. New "include children" option for hierarchical taxonomy terms. Visibility panel now in main sidebar (no longer hidden in Advanced). Fully backward compatible.
+
 = 1.1.1 =
 Critical fix for classic widgets not filtering correctly and block widgets showing empty containers. Recommended update for all users.
 Fixes schedule feature when combined with visibility rules. Recommended update if using time scheduling.
@@ -222,4 +242,4 @@ Love the plugin? Please [leave us a 5-star review](https://wordpress.org/support
 
 == About AyudaWP ==
 
-We are specialists in WordPress security, SEO, and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
+We are specialists in WordPress security, SEO, AI and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
