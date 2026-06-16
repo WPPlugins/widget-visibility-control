@@ -573,6 +573,7 @@ class AyudaWP_Widget_Conditions {
 									<?php if ( get_taxonomies( array( '_builtin' => false ) ) ) : ?>
 										<option value="taxonomy" <?php selected( 'taxonomy', $rule['major'] ); ?>><?php esc_html_e( 'Taxonomy', 'widget-visibility-control' ); ?></option>
 									<?php endif; ?>
+									<option value="always" <?php selected( 'always', $rule['major'] ); ?>><?php esc_html_e( 'Always', 'widget-visibility-control' ); ?></option>
 								</select>
 
 								<?php echo esc_html_x( 'is', 'Condition: Page is Front page', 'widget-visibility-control' ); ?>
@@ -829,20 +830,21 @@ class AyudaWP_Widget_Conditions {
 			}
 		}
 
-		// Also keep in instance for backwards compatibility with form rendering.
-		if ( $has_rules || $has_schedule ) {
-			$instance['conditions'] = $conditions;
-		} else {
-			unset( $instance['conditions'] );
-		}
+		// Make sure the instance carries no stale `conditions` from Jetpack-format
+		// data. Our own storage in ayudawp_wvc_conditions is authoritative; leaving
+		// a copy inside the instance creates a false positive in the Jetpack data
+		// detector and a divergent source of truth.
+		$had_legacy_conditions = isset( $old_instance['conditions'] );
+		unset( $instance['conditions'] );
 
-		// Fire actions for extensions.
-		if (
-			( isset( $instance['conditions'] ) && ! isset( $old_instance['conditions'] ) ) ||
-			( isset( $instance['conditions'], $old_instance['conditions'] ) && wp_json_encode( $instance['conditions'] ) !== wp_json_encode( $old_instance['conditions'] ) )
-		) {
-			do_action( 'ayudawp_wvc_conditions_save', $widget_id, $conditions );
-		} elseif ( ! isset( $instance['conditions'] ) && isset( $old_instance['conditions'] ) ) {
+		// Fire actions for extensions based on the actual save outcome.
+		if ( $has_rules || $has_schedule ) {
+			$changed = ! $had_legacy_conditions
+				|| wp_json_encode( $conditions ) !== wp_json_encode( $old_instance['conditions'] );
+			if ( $changed ) {
+				do_action( 'ayudawp_wvc_conditions_save', $widget_id, $conditions );
+			}
+		} elseif ( $had_legacy_conditions ) {
 			do_action( 'ayudawp_wvc_conditions_delete', $widget_id );
 		}
 
@@ -1194,6 +1196,10 @@ class AyudaWP_Widget_Conditions {
 
 			case 'taxonomy':
 				$result = self::evaluate_taxonomy_rule( $rule );
+				break;
+
+			case 'always':
+				$result = true;
 				break;
 		}
 

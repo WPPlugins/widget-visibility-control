@@ -1,14 +1,14 @@
 === Widget Visibility Control ===
 Contributors: fernandot, ayudawp
-Tags: widget, visibility, jetpack, conditional, blocks
+Tags: widget logic, widget options, widget visibility, conditional widgets, jetpack
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Lightweight widget visibility control. Show or hide widgets on specific pages, posts, categories, and more. Jetpack compatible.
+Lightweight conditional widget visibility. Show or hide widgets by page, post type, category, user role, login status, and schedule.
 
 == Description ==
 
@@ -51,6 +51,7 @@ Create sophisticated visibility rules by combining multiple conditions:
 * **Independent Storage** - Your rules are stored separately, safe from Jetpack changes
 * **Block Editor Ready** - Works with both classic widgets and block-based widgets
 * **Privacy Focused** - No external connections, no tracking, no data collection
+* **Safe by design** - No PHP eval, no arbitrary code execution; rules are stored as structured data
 
 = Coming from Jetpack? =
 
@@ -60,6 +61,24 @@ If you've been using Jetpack just for widget visibility and want to reduce your 
 * **Same familiar interface** - The visibility panel works as you're used to
 * **Keep or clean legacy data** - Choose to maintain Jetpack compatibility or clean up completely
 * **No disruption** - Your widgets will continue working as before
+
+= Coming from Widget Logic? =
+
+Widget Logic has been closed on the WordPress plugin directory. Widget Visibility Control is a safe, maintained alternative:
+
+* **No PHP eval** - Visibility rules are stored as structured data, not as executable PHP code
+* **Assisted import** - On detection of Widget Logic data, an importer translates the most common conditional tags (is_home, is_page, is_category, is_user_logged_in...) into proper visibility rules. Works with data from both Widget Logic 5.x and 6.x
+* **You decide what's tricky** - For rules we can't translate automatically, the importer asks per widget whether to import as always visible, always hidden, or skip
+* **Original data preserved** - Your Widget Logic data stays in the database until you choose to clean it up
+
+= Coming from Widget Options? =
+
+If you only use Widget Options for visibility and want a lighter, focused plugin without the pro upsells:
+
+* **No pro version** - All features included in the free plugin
+* **Visibility-first** - We do one thing well: show/hide widgets based on pages, content, users, roles, and schedule
+* **Compatible interfaces** - Works in the block-based widget editor, the classic widget editor, and the Customizer
+* **Quick try** - Install alongside Widget Options to compare; switch when you're ready
 
 = Developer Friendly =
 
@@ -157,79 +176,54 @@ When you select "Taxonomy" as a condition, a second dropdown appears where you p
 
 For hierarchical taxonomies, you can also check "Include children" to automatically match all child terms of the selected term.
 
+= Can I import my rules from Widget Logic? =
+
+Yes, both from Widget Logic 5.x and 6.x — they use the same storage format in the database. When the plugin detects Widget Logic data, you'll see a notice and a section in Appearance > Widget Visibility > Import / Export. The importer shows each widget that had Widget Logic code, the original PHP, and the rule we extracted. For widgets whose code we can't translate automatically, you decide per widget: import as always visible, import as always hidden, or skip.
+
+= What Widget Logic functions are supported on import? =
+
+Phase 1 supports the most common conditional tags: is_home, is_front_page, is_single (for posts), is_singular (with a post type), is_page (with ID or slug), is_category, is_tag, is_author, is_archive, is_search, is_404, is_date / is_day / is_month / is_year, is_user_logged_in, is_tax, is_post_type_archive, in_category, and has_tag. Combinations using only AND or only OR (not mixed) are supported. Mixed AND/OR trees, current_user_can, is_active_sidebar, code that uses variables or superglobals, and custom functions are not translated automatically — the importer asks you what to do per widget.
+
+= Will my Widget Logic data be deleted after import? =
+
+No. The original Widget Logic data stays in the database so you can roll back if needed. From Appearance > Widget Visibility > Import / Export you can delete it later with "Remove Widget Logic data".
+
+= Can I import my rules from Widget Options? =
+
+Not yet. Widget Options stores its visibility data in a format that's very different from Widget Logic and Jetpack, and an importer is a separate effort. If you only used Widget Options for visibility, you can configure the equivalent rules in our plugin manually — the most common scenarios (pages, post types, taxonomies, user roles, login state) are all supported.
+
 == Screenshots ==
 
 1. Visibility Options settings on classic widgets
 2. Visibility Options settings on block based widgets
 3. Multiple conditions with AND/OR logic
-4. Settings page with data management options
+4. Data Summary tab in the plugin settings
+5. Import/Export tab in the plugin settings
 
 == Changelog ==
 
-= 1.2.0 =
-* New: Cascading taxonomy selector - pick a taxonomy first, then its terms (much faster on WooCommerce sites with many taxonomies and attributes)
-* New: "Include children" checkbox for hierarchical taxonomy terms - match child terms automatically
-* New: "Include children" checkbox now also available in the block editor for pages (parity with classic widgets)
-* New: Filter `ayudawp_wvc_max_taxonomy_terms` to control the maximum number of terms loaded per taxonomy (default 250)
-* Improved: Taxonomy data is now indexed by slug for faster client-side lookups
-* Improved: Visibility panel moved from Advanced section to its own panel in the block editor sidebar (much easier to find)
-* Improved: Block editor labels now loaded from PHP via wp_localize_script for better translation support
+= 1.3.0 =
+* New: Import from Widget Logic — assisted wizard that translates Widget Logic PHP rules into structured visibility rules, with per-widget decisions for code we cannot translate automatically (always visible / always hidden / skip). Works with data from both Widget Logic 5.x and 6.x.
+* New: "Always" rule type for widgets that should always be shown or always be hidden (used by the Widget Logic import path).
+* New: Settings page redesigned with two tabs (Overview and Import / Export), an Overview "Visibility rules" summary card with total count plus a breakdown by source (Widget Logic / Jetpack / manual) and the last import date per source, and the AyudaWP promo banner at the bottom of each tab.
+* New: Wizard recognises previously imported widgets and adapts the copy ("X of Y already imported · Z pending" or "You already imported all of these") instead of looking like a fresh task.
+* New: "Remove Widget Logic data" cleanup action in Import / Export.
+* Improved: Jetpack import card disables its actions when no legacy data remains in widget instances and explains the state clearly.
+* Improved: Editing a rule from the widget UI preserves its imported origin (Widget Logic / Jetpack) so the Overview breakdown stays accurate.
+* Fixed: False positive in the Jetpack data counter caused by writing a redundant copy of conditions inside widget instances. The plugin now keeps a single source of truth in its own option.
 
-= 1.1.2 =
-Tested up to WordPress 7.0
-
-= 1.1.1 =
-* Fixed: Classic/legacy widgets visibility rules not working (missing filter arguments)
-* Fixed: Block widgets showing empty container when hidden (now completely hidden)
-* Fixed: Improved handling of block widgets in widget_display_callback filter
-* Fixed: Schedule not working when combined with visibility rules
-* Fixed: Timezone handling in schedule evaluation
-* Improved: Better block visibility filtering using pre_render_block
-* Improved: Better condition checking for schedule and rules
-
-= 1.1.0 =
-* New: Time scheduling feature - schedule widgets to show/hide during specific date and time ranges
-* New: "No end date" option for indefinite scheduling (ideal for permanent changes starting from a specific date)
-* New: Schedule conditions work alongside existing visibility rules (AND logic)
-* New: Time Schedule section in widget visibility panel for both classic and block editor
-* Uses WordPress timezone settings for accurate scheduling
-
-= 1.0.1 =
-* Fixed: Customizer visibility button not appearing when block editor was active
-* Fixed: Suppressed harmless wp-editor dependency notice on widgets screen
-* Improved: Customizer now works independently of block editor settings
-* Improved: Better separation between classic and block editor interfaces
-
-= 1.0.0 =
-* Initial release
-* Full support for classic widgets and block-based widgets
-* Independent data storage system
-* Automatic Jetpack Widget Visibility migration
-* Settings page for data management
-* Condition types: category, tag, author, page, post type, date, taxonomy, user role, login status
-* AND/OR logic for multiple conditions
-* RTL language support
-* Complete internationalization
+For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/widget-visibility-control/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.2.0 =
-New cascading taxonomy selector for WooCommerce sites with many taxonomies. New "include children" option for hierarchical taxonomy terms. Visibility panel now in main sidebar (no longer hidden in Advanced). Fully backward compatible.
-
-= 1.1.1 =
-Critical fix for classic widgets not filtering correctly and block widgets showing empty containers. Recommended update for all users.
-Fixes schedule feature when combined with visibility rules. Recommended update if using time scheduling.
-
-= 1.1.0 =
-New time scheduling feature! Schedule widgets to show/hide during specific periods - perfect for promotional banners, seasonal offers, and time-limited content.
-
-= 1.0.1 =
-Fixes visibility button not appearing in Customizer. Recommended update for all users.
-
-= 1.0.0 =
-Initial release. If migrating from Jetpack, your visibility rules will be automatically imported.
+= 1.3.0 =
+Adds import from Widget Logic (5.x and 6.x) with assisted wizard and per-widget decisions. Redesigned Settings with Overview/Import-Export tabs, source-aware summary card, and a fix for the Jetpack data counter false positive.
 
 == Support ==
+
+Need private support or custom development?
+
+Do you need one-on-one help, priority troubleshooting, or a custom feature, integration, or tweak built specifically for your site? I offer private support and custom development. Just [contact me](mailto:widget-visibility-control@ayudawp.com) and tell me what you need.
 
 Need help or have suggestions?
 

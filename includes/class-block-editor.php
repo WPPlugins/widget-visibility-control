@@ -72,6 +72,7 @@ class AyudaWP_Block_Editor {
 			'date'                => __( 'Date', 'widget-visibility-control' ),
 			'page'                => __( 'Page', 'widget-visibility-control' ),
 			'taxonomy'            => __( 'Taxonomy', 'widget-visibility-control' ),
+			'always'              => __( 'Always', 'widget-visibility-control' ),
 			'select_taxonomy'     => _x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ),
 			'if'                  => _x( 'If', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' ),
 			'is'                  => _x( 'is', 'Condition: If [Page] is [Front page]', 'widget-visibility-control' ),

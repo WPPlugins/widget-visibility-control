@@ -234,6 +234,8 @@
 			majorOptions.push( { label: L.taxonomy, value: 'taxonomy' } );
 		}
 
+		majorOptions.push( { label: L.always, value: 'always' } );
+
 		// Taxonomy cascading logic.
 		var isTaxonomy = rule.major === 'taxonomy';
 		var selectedTaxonomy = isTaxonomy ? getTaxonomyFromMinor( rule.minor ) : '';
@@ -276,7 +278,7 @@
 					} )
 				)
 			),
-			rule.major && el( 'div', { className: 'wvc-rule-minor' },
+			rule.major && 'always' !== rule.major && el( 'div', { className: 'wvc-rule-minor' },
 				el( 'span', { className: 'wvc-is' }, L.is ),
 				el( 'div', { className: 'wvc-select' },
 					el( SelectControl, {

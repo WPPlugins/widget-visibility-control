@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Widget Visibility Control
  * Plugin URI: https://servicios.ayudawp.com
- * Description: Control which widgets appear on specific pages, posts, categories, tags, and more. Supports both classic widgets and block widgets. Compatible with Jetpack Widget Visibility settings.
- * Version: 1.2.0
+ * Description: Lightweight conditional widget visibility. Show or hide widgets by page, post type, category, user role, login status, and schedule.
+ * Version: 1.3.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPLv2 or later
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'AYUDAWP_WVC_VERSION', '1.2.0' );
+define( 'AYUDAWP_WVC_VERSION', '1.3.0' );
 define( 'AYUDAWP_WVC_PLUGIN_FILE', __FILE__ );
 define( 'AYUDAWP_WVC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AYUDAWP_WVC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -57,7 +57,10 @@ add_filter( 'doing_it_wrong_trigger_error', 'ayudawp_wvc_suppress_wp_editor_noti
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-data-manager.php';
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-widget-conditions.php';
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-jetpack-migrator.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-widget-logic-parser.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-widget-logic-migrator.php';
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-block-editor.php';
+require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-promo-banner.php';
 require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-settings.php';
 
 /**
@@ -69,11 +72,8 @@ require_once AYUDAWP_WVC_PLUGIN_DIR . 'includes/class-settings.php';
 function ayudawp_wvc_activate() {
 	// Run migration from Jetpack/legacy data if not already done.
 	if ( ! get_option( AYUDAWP_WVC_MIGRATED_OPTION ) ) {
-		AyudaWP_WVC_Data_Manager::migrate_from_legacy();
-		update_option( AYUDAWP_WVC_MIGRATED_OPTION, array(
-			'version'   => AYUDAWP_WVC_VERSION,
-			'timestamp' => time(),
-		) );
+		$result = AyudaWP_WVC_Data_Manager::migrate_from_legacy();
+		AyudaWP_WVC_Data_Manager::record_migration( 'jetpack', isset( $result['migrated'] ) ? (int) $result['migrated'] : 0 );
 	}
 
 	// Initialize default settings.
@@ -108,6 +108,7 @@ function ayudawp_wvc_init() {
 
 	if ( is_admin() ) {
 		AyudaWP_Jetpack_Migrator::init();
+		AyudaWP_WVC_Widget_Logic_Migrator::init();
 		AyudaWP_WVC_Settings::init();
 	}
 }

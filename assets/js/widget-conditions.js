@@ -162,7 +162,7 @@
 		// Hide taxonomy picker unless needed.
 		$picker.hide().prop( 'disabled', true );
 
-		if ( ! major || 'post_type' === major ) {
+		if ( ! major || 'post_type' === major || 'always' === major ) {
 			$select.prop( 'disabled', true );
 			$condition.find( '.conditions-rule-has-children' ).hide()
 				.find( 'input[type="checkbox"]' ).prop( 'checked', false );

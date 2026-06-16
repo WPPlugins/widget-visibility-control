@@ -161,7 +161,7 @@ class AyudaWP_Jetpack_Migrator {
 			return;
 		}
 
-		$settings_url     = admin_url( 'themes.php?page=widget-visibility-control' );
+		$settings_url     = admin_url( 'themes.php?page=widget-visibility-control&tab=import-export#jetpack' );
 		$jetpack_active   = self::is_jetpack_widget_visibility_active();
 		$conditions_count = 0;
 
@@ -185,7 +185,7 @@ class AyudaWP_Jetpack_Migrator {
 						<?php esc_html_e( 'Disable Jetpack Module', 'widget-visibility-control' ); ?>
 					</a>
 					<a href="<?php echo esc_url( $settings_url ); ?>" class="button">
-						<?php esc_html_e( 'Plugin Settings', 'widget-visibility-control' ); ?>
+						<?php esc_html_e( 'Open Import / Export', 'widget-visibility-control' ); ?>
 					</a>
 					<button type="button" class="button button-link" id="ayudawp-wvc-dismiss-notice" style="margin-left: 10px;">
 						<?php esc_html_e( 'Dismiss', 'widget-visibility-control' ); ?>
@@ -218,7 +218,7 @@ class AyudaWP_Jetpack_Migrator {
 				</p>
 				<p>
 					<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Plugin Settings', 'widget-visibility-control' ); ?>
+						<?php esc_html_e( 'Open Import / Export', 'widget-visibility-control' ); ?>
 					</a>
 					<button type="button" class="button button-link" id="ayudawp-wvc-dismiss-notice" style="margin-left: 10px;">
 						<?php esc_html_e( 'Dismiss', 'widget-visibility-control' ); ?>

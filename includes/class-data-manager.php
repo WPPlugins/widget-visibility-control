@@ -74,6 +74,14 @@ class AyudaWP_WVC_Data_Manager {
 		$has_schedule = ! empty( $conditions['schedule']['action'] );
 
 		if ( ! empty( $conditions ) && ( $has_rules || $has_schedule ) ) {
+			// Preserve _source from a prior save if the caller didn't set one,
+			// so editing an imported widget from the UI keeps its origin.
+			if (
+				! isset( $conditions['_source'] )
+				&& isset( $all_conditions[ $widget_id ]['_source'] )
+			) {
+				$conditions['_source'] = $all_conditions[ $widget_id ]['_source'];
+			}
 			$all_conditions[ $widget_id ] = $conditions;
 		} else {
 			unset( $all_conditions[ $widget_id ] );
@@ -189,7 +197,11 @@ class AyudaWP_WVC_Data_Manager {
 
 				if ( isset( $instance['conditions'] ) && ! empty( $instance['conditions']['rules'] ) ) {
 					$wvc_full_id = $wvc_base_id . '-' . $instance_id;
-					$conditions[ $wvc_full_id ] = $instance['conditions'];
+					$entry       = $instance['conditions'];
+					if ( is_array( $entry ) && ! isset( $entry['_source'] ) ) {
+						$entry['_source'] = 'jetpack';
+					}
+					$conditions[ $wvc_full_id ] = $entry;
 					$migrated++;
 				}
 			}
@@ -361,6 +373,266 @@ class AyudaWP_WVC_Data_Manager {
 	}
 
 	/**
+	 * Build a synthetic conditions array that hides a widget unconditionally.
+	 *
+	 * Uses the dedicated `always` rule type registered in the evaluator. Used
+	 * by the Widget Logic importer when the user marks an unsupported rule as
+	 * "import as always hidden".
+	 *
+	 * @since 1.3.0
+	 * @return array Conditions array ready for save_conditions().
+	 */
+	public static function synthesize_always_hide_conditions() {
+		return array(
+			'action'    => 'hide',
+			'rules'     => array(
+				array(
+					'major'        => 'always',
+					'minor'        => '',
+					'has_children' => '',
+				),
+			),
+			'match_all' => '0',
+		);
+	}
+
+	/**
+	 * Count widgets that still have Widget Logic data in the database.
+	 *
+	 * Looks both in the global `widget_logic` option and inside each
+	 * `widget_<base>` option's instances. A widget counts when it has a
+	 * non-empty `widget_logic` string.
+	 *
+	 * @since 1.3.0
+	 * @return int Number of widget instances with Widget Logic data.
+	 */
+	public static function count_widget_logic_candidates() {
+		global $wpdb;
+
+		$count = 0;
+		$seen  = array();
+
+		$wl_option = get_option( 'widget_logic' );
+		if ( is_array( $wl_option ) ) {
+			foreach ( $wl_option as $key => $val ) {
+				if ( ! is_string( $key ) ) {
+					continue;
+				}
+				if ( 0 === strpos( $key, 'widget_logic-options-' ) ) {
+					continue;
+				}
+				if ( 'msg' === $key ) {
+					continue;
+				}
+				if ( ! is_string( $val ) || '' === trim( $val ) ) {
+					continue;
+				}
+				$count++;
+				$seen[ $key ] = true;
+			}
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			"SELECT option_name, option_value
+			FROM {$wpdb->options}
+			WHERE option_name LIKE 'widget\\_%'"
+		);
+
+		foreach ( $rows as $row ) {
+			if ( 'widget_logic' === $row->option_name ) {
+				continue;
+			}
+			$instances = maybe_unserialize( $row->option_value );
+			if ( ! is_array( $instances ) ) {
+				continue;
+			}
+			$base = substr( $row->option_name, 7 );
+			foreach ( $instances as $instance_id => $instance ) {
+				if ( ! is_numeric( $instance_id ) ) {
+					continue;
+				}
+				if ( is_object( $instance ) ) {
+					$instance = (array) $instance;
+				}
+				if ( ! is_array( $instance ) ) {
+					continue;
+				}
+				if ( empty( $instance['widget_logic'] ) || ! is_string( $instance['widget_logic'] ) ) {
+					continue;
+				}
+				if ( '' === trim( $instance['widget_logic'] ) ) {
+					continue;
+				}
+				$full_id = $base . '-' . $instance_id;
+				if ( isset( $seen[ $full_id ] ) ) {
+					continue;
+				}
+				$count++;
+				$seen[ $full_id ] = true;
+			}
+		}
+
+		return $count;
+	}
+
+	/**
+	 * Remove all Widget Logic data from the database.
+	 *
+	 * Deletes the global `widget_logic` option entirely (including the
+	 * widget_logic-options-* configuration keys) and removes the
+	 * `widget_logic` key from every widget instance inside `widget_<base>`
+	 * options.
+	 *
+	 * @since 1.3.0
+	 * @return array{cleaned:int} Number of locations cleaned (option deletions + per-instance removals).
+	 */
+	public static function clean_widget_logic_data() {
+		global $wpdb;
+
+		$cleaned = 0;
+
+		if ( false !== get_option( 'widget_logic', false ) ) {
+			delete_option( 'widget_logic' );
+			$cleaned++;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			"SELECT option_name, option_value
+			FROM {$wpdb->options}
+			WHERE option_name LIKE 'widget\\_%'"
+		);
+
+		foreach ( $rows as $row ) {
+			if ( 'widget_logic' === $row->option_name ) {
+				continue;
+			}
+			$instances = maybe_unserialize( $row->option_value );
+			if ( ! is_array( $instances ) ) {
+				continue;
+			}
+			$modified = false;
+			foreach ( $instances as $instance_id => $instance ) {
+				if ( ! is_numeric( $instance_id ) ) {
+					continue;
+				}
+				if ( is_object( $instance ) ) {
+					$instance                      = (array) $instance;
+					$instances[ $instance_id ]     = $instance;
+					$modified                      = true;
+				}
+				if ( ! is_array( $instance ) ) {
+					continue;
+				}
+				if ( array_key_exists( 'widget_logic', $instance ) ) {
+					unset( $instances[ $instance_id ]['widget_logic'] );
+					$modified = true;
+					$cleaned++;
+				}
+			}
+			if ( $modified ) {
+				update_option( $row->option_name, $instances );
+			}
+		}
+
+		delete_transient( 'ayudawp_wvc_wl_has_data' );
+
+		return array( 'cleaned' => $cleaned );
+	}
+
+	/**
+	 * Record a migration event for a given source.
+	 *
+	 * Stores the import metadata (version, timestamp, count) keyed by source
+	 * inside AYUDAWP_WVC_MIGRATED_OPTION. Preserves entries from other sources.
+	 * Reads the old flat shape (just version/timestamp/source) and converts it
+	 * on the fly so upgrades don't lose history.
+	 *
+	 * @since 1.4.0
+	 * @param string $source 'jetpack' | 'widget-logic' | other importer key.
+	 * @param int    $count  How many widgets were imported in this run.
+	 * @return void
+	 */
+	public static function record_migration( $source, $count = 0 ) {
+		$migrations = self::get_migrations();
+
+		$migrations[ $source ] = array(
+			'version'   => AYUDAWP_WVC_VERSION,
+			'timestamp' => time(),
+			'count'     => (int) $count,
+		);
+
+		update_option( AYUDAWP_WVC_MIGRATED_OPTION, $migrations );
+	}
+
+	/**
+	 * Get migration history per source.
+	 *
+	 * Returns a map of source => array{version,timestamp,count}. Handles the
+	 * legacy single-record shape (version+timestamp+source at the top level)
+	 * by mapping it under its `source` key (or 'jetpack' if missing).
+	 *
+	 * @since 1.4.0
+	 * @return array<string, array{version:string, timestamp:int, count:int}>
+	 */
+	public static function get_migrations() {
+		$raw = get_option( AYUDAWP_WVC_MIGRATED_OPTION, array() );
+
+		if ( ! is_array( $raw ) || empty( $raw ) ) {
+			return array();
+		}
+
+		// Detect legacy flat shape: has 'timestamp' or 'version' at top level.
+		if ( isset( $raw['timestamp'] ) || isset( $raw['version'] ) ) {
+			$src = isset( $raw['source'] ) && is_string( $raw['source'] ) ? $raw['source'] : 'jetpack';
+			return array(
+				$src => array(
+					'version'   => isset( $raw['version'] ) ? (string) $raw['version'] : '',
+					'timestamp' => isset( $raw['timestamp'] ) ? (int) $raw['timestamp'] : 0,
+					'count'     => 0,
+				),
+			);
+		}
+
+		return $raw;
+	}
+
+	/**
+	 * Count widgets in our own conditions option grouped by their _source meta.
+	 *
+	 * Each saved conditions array can carry an optional `_source` key written
+	 * by the importers ('jetpack', 'widget-logic'). Anything without that key
+	 * is assumed to be created manually from the UI.
+	 *
+	 * @since 1.4.0
+	 * @return array{manual:int, jetpack:int, widget-logic:int, total:int}
+	 */
+	public static function count_conditions_by_source() {
+		$conditions = self::get_all_conditions();
+		$counts     = array(
+			'manual'       => 0,
+			'jetpack'      => 0,
+			'widget-logic' => 0,
+			'total'        => 0,
+		);
+
+		foreach ( $conditions as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+			$counts['total']++;
+			$source = isset( $entry['_source'] ) ? (string) $entry['_source'] : 'manual';
+			if ( ! isset( $counts[ $source ] ) ) {
+				$counts[ $source ] = 0;
+			}
+			$counts[ $source ]++;
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * Delete all plugin data (for uninstall).
 	 *
 	 * @since 1.0.0
@@ -371,5 +643,7 @@ class AyudaWP_WVC_Data_Manager {
 		delete_option( AYUDAWP_WVC_SETTINGS_OPTION );
 		delete_option( AYUDAWP_WVC_MIGRATED_OPTION );
 		delete_option( 'ayudawp_wvc_jetpack_notice_dismissed' );
+		delete_option( 'ayudawp_wvc_wl_notice_dismissed' );
+		delete_transient( 'ayudawp_wvc_wl_has_data' );
 	}
 }
