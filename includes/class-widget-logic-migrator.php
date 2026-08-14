@@ -36,6 +36,16 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 	const HAS_DATA_TRANSIENT = 'ayudawp_wvc_wl_has_data';
 
 	/**
+	 * Maximum size kept per preserved Widget Logic snippet.
+	 *
+	 * Real rules are one-liners; the cap is there so a pathological snippet
+	 * cannot bloat the option.
+	 *
+	 * @since 1.4.0
+	 */
+	const MAX_SNIPPET_BYTES = 8192;
+
+	/**
 	 * Initialize hooks.
 	 *
 	 * @return void
@@ -344,6 +354,8 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 					$summary['skipped']++;
 					break;
 			}
+
+			self::preserve_snippet( $widget_id, $candidate, $decision );
 		}
 
 		delete_transient( self::HAS_DATA_TRANSIENT );
@@ -352,6 +364,58 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 		AyudaWP_WVC_Data_Manager::record_migration( 'widget-logic', $count_for_history );
 
 		return $summary;
+	}
+
+	/**
+	 * Store the original Widget Logic code of a widget alongside the decision taken.
+	 *
+	 * Widget Logic data can be removed from the database at any time from the
+	 * Import / Export tab, and the manual decisions (always visible, always
+	 * hidden, skip) drop the original logic entirely. Keeping a copy here means
+	 * the user can still see what a widget used to do, and lets a future release
+	 * offer a better translation once the parser understands more rules.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $widget_id Widget identifier.
+	 * @param array  $candidate Candidate data as collected from Widget Logic.
+	 * @param string $decision  Decision applied: import, visible, hidden or skip.
+	 * @return void
+	 */
+	private static function preserve_snippet( $widget_id, $candidate, $decision ) {
+		$raw = isset( $candidate['logic_raw'] ) ? (string) $candidate['logic_raw'] : '';
+		if ( '' === trim( $raw ) ) {
+			return;
+		}
+
+		// Only strip invalid UTF-8: the snippet is PHP source and any further
+		// sanitising would mangle newlines, backslashes or the opening tag.
+		$raw = wp_check_invalid_utf8( $raw, true );
+
+		$truncated = false;
+		if ( strlen( $raw ) > self::MAX_SNIPPET_BYTES ) {
+			$raw       = mb_strcut( $raw, 0, self::MAX_SNIPPET_BYTES );
+			$truncated = true;
+		}
+
+		$parse  = isset( $candidate['parse_result'] ) ? $candidate['parse_result'] : array();
+		$stored = get_option( AYUDAWP_WVC_WL_SNIPPETS_OPTION, array() );
+		if ( ! is_array( $stored ) ) {
+			$stored = array();
+		}
+
+		$stored[ $widget_id ] = array(
+			'raw'            => $raw,
+			'decision'       => $decision,
+			'parse_status'   => isset( $parse['status'] ) ? $parse['status'] : '',
+			'parse_reason'   => isset( $parse['reason'] ) ? $parse['reason'] : '',
+			'source'         => isset( $candidate['source'] ) ? $candidate['source'] : '',
+			'imported_at'    => time(),
+			'plugin_version' => AYUDAWP_WVC_VERSION,
+			'truncated'      => $truncated,
+		);
+
+		update_option( AYUDAWP_WVC_WL_SNIPPETS_OPTION, $stored, false );
 	}
 
 	/**
@@ -372,6 +436,16 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 			<p>
 				<?php esc_html_e( 'We found visibility rules saved by Widget Logic. You can import them into Widget Visibility Control whenever you\'re ready.', 'widget-visibility-control' ); ?>
 			</p>
+			<p>
+				<?php
+				printf(
+					'%1$s <a href="%2$s" target="_blank" rel="noopener noreferrer">%3$s</a>',
+					esc_html__( 'Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026 and no longer receives updates. Your rules are still stored in this database, so this import works even if Widget Logic is already deactivated or deleted.', 'widget-visibility-control' ),
+					esc_url( 'https://wordpress.org/plugins/widget-logic/' ),
+					esc_html__( 'See the plugin page on WordPress.org', 'widget-visibility-control' )
+				);
+				?>
+			</p>
 			<?php if ( $active ) : ?>
 				<p>
 					<em><?php esc_html_e( 'Widget Logic is currently active. You can import your rules now or later — once you disable Widget Logic, Widget Visibility Control will take over automatically.', 'widget-visibility-control' ); ?></em>
@@ -381,7 +455,7 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 				<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-primary">
 					<?php esc_html_e( 'Review and import', 'widget-visibility-control' ); ?>
 				</a>
-				<button type="button" class="button button-link" id="ayudawp-wvc-wl-dismiss-notice" style="margin-left: 10px;">
+				<button type="button" class="button" id="ayudawp-wvc-wl-dismiss-notice" style="margin-left: 6px;">
 					<?php esc_html_e( 'Dismiss', 'widget-visibility-control' ); ?>
 				</button>
 			</p>
@@ -468,6 +542,7 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 				'wl_hidden'   => (int) $summary['set_hidden'],
 				'wl_visible'  => (int) $summary['set_visible'],
 				'wl_skipped'  => (int) $summary['skipped'],
+				'_wpnonce'    => wp_create_nonce( 'ayudawp_wvc_wl_import_result' ),
 			),
 			admin_url( 'themes.php' )
 		);

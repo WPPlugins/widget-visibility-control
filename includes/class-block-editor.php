@@ -68,6 +68,7 @@ class AyudaWP_Block_Editor {
 			'author'              => __( 'Author', 'widget-visibility-control' ),
 			'user'                => __( 'User', 'widget-visibility-control' ),
 			'role'                => __( 'Role', 'widget-visibility-control' ),
+			'capability'          => __( 'Capability', 'widget-visibility-control' ),
 			'tag'                 => __( 'Tag', 'widget-visibility-control' ),
 			'date'                => __( 'Date', 'widget-visibility-control' ),
 			'page'                => __( 'Page', 'widget-visibility-control' ),

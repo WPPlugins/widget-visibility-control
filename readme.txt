@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: widget logic, widget options, widget visibility, conditional widgets, jetpack
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -24,10 +24,13 @@ This plugin gives you control over where your widgets appear:
 * **Include child terms** - Match child terms automatically for hierarchical taxonomies
 * **User targeting** - Show different widgets to logged-in users vs. visitors
 * **Role-based display** - Target specific user roles (administrators, editors, subscribers, etc.)
+* **Capability targeting** - Go finer than roles and target a specific capability (manage_options, edit_posts, or any capability your plugins add)
+* **Single content, sticky posts and paginated archives** - Conditions for any single content, for sticky posts, and for page 2 and beyond of an archive
 * **Author pages** - Control visibility on author archive pages
 * **Date archives** - Target daily, monthly, or yearly archives
 * **Post type support** - Works with custom post types and their archives
 * **Time scheduling** - Schedule widgets to appear only during specific date and time ranges. Perfect for promotional banners, seasonal offers, holiday announcements, flash sales, event countdowns, and time-limited content
+* **JSON export and restore** - Download all your visibility rules as a file and load them back when you need them, merging into the current setup or replacing it
 
 = Multiple Conditions =
 
@@ -64,12 +67,13 @@ If you've been using Jetpack just for widget visibility and want to reduce your 
 
 = Coming from Widget Logic? =
 
-Widget Logic has been closed on the WordPress plugin directory. Widget Visibility Control is a safe, maintained alternative:
+Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026 and no longer receives updates. Widget Visibility Control is a safe, maintained alternative:
 
 * **No PHP eval** - Visibility rules are stored as structured data, not as executable PHP code
-* **Assisted import** - On detection of Widget Logic data, an importer translates the most common conditional tags (is_home, is_page, is_category, is_user_logged_in...) into proper visibility rules. Works with data from both Widget Logic 5.x and 6.x
-* **You decide what's tricky** - For rules we can't translate automatically, the importer asks per widget whether to import as always visible, always hidden, or skip
-* **Original data preserved** - Your Widget Logic data stays in the database until you choose to clean it up
+* **Assisted import** - On detection of Widget Logic data, an importer translates the most common conditional tags (is_home, is_page, is_category, current_user_can, is_user_logged_in...) into proper visibility rules, including value lists and negated conditions. Works with data from both Widget Logic 5.x and 6.x
+* **Works even if you already removed it** - The importer reads the rules Widget Logic left in your database, so it works whether the plugin is still active, deactivated, or deleted
+* **You decide what's tricky** - For rules we can't translate automatically, the importer explains why and asks per widget whether to import as always visible, always hidden, or skip
+* **Original data preserved** - Your Widget Logic data stays in the database until you choose to clean it up, and the original code of each imported widget is kept as a reference even after that
 
 = Coming from Widget Options? =
 
@@ -182,11 +186,27 @@ Yes, both from Widget Logic 5.x and 6.x — they use the same storage format in 
 
 = What Widget Logic functions are supported on import? =
 
-Phase 1 supports the most common conditional tags: is_home, is_front_page, is_single (for posts), is_singular (with a post type), is_page (with ID or slug), is_category, is_tag, is_author, is_archive, is_search, is_404, is_date / is_day / is_month / is_year, is_user_logged_in, is_tax, is_post_type_archive, in_category, and has_tag. Combinations using only AND or only OR (not mixed) are supported. Mixed AND/OR trees, current_user_can, is_active_sidebar, code that uses variables or superglobals, and custom functions are not translated automatically — the importer asks you what to do per widget.
+Most of the common conditional tags: is_home, is_front_page, is_single, is_singular (with or without a post type), is_page (with an ID, a slug, or no arguments at all), is_category, is_tag, is_author, is_archive, is_search, is_404, is_date / is_day / is_month / is_year, is_user_logged_in, is_sticky, is_paged, is_attachment, is_privacy_policy, is_tree, current_user_can, is_tax, has_term, has_category, is_post_type_archive, in_category, and has_tag.
+
+WooCommerce shops are covered too: is_product, is_shop, is_cart, is_checkout, is_account_page, is_product_category, is_product_tag and is_woocommerce.
+
+Rules that are just a constant (true, false, or combinations like !(true || false)) import as always visible or always hidden.
+
+Lists of values are supported too, in both notations: is_page( array( 1, 2, 3 ) ) and is_page( [ 1, 2, 3 ] ). So are negated rules like !is_home(), !is_page(2) && !is_page(3), or !( is_home() || is_category(5) ), which are imported as "hide" rules.
+
+Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, wp_is_mobile, code reading $_SERVER or post meta, and custom functions. For those the importer tells you why and asks what to do with that widget.
 
 = Will my Widget Logic data be deleted after import? =
 
 No. The original Widget Logic data stays in the database so you can roll back if needed. From Appearance > Widget Visibility > Import / Export you can delete it later with "Remove Widget Logic data".
+
+= Can I export and restore my visibility rules? =
+
+Yes, both. In Appearance > Widget Visibility > Import / Export, the Export section downloads a JSON file with every rule, which widget each one belongs to, the plugin version and the site it came from. The same section restores a file back, so it works as a real backup and as a way to carry a setup from a staging site to production.
+
+When restoring you choose what happens to what is already there: **Merge** only touches the widgets present in the file and leaves the rest alone, while **Replace** clears every current rule first so the site ends up exactly as the file describes.
+
+Rules are matched to widgets by their identifier (`text-3`, `categories-2`...), so a restore lands correctly on the same site or on a copy of it. On a different site the identifiers may belong to other widgets, so check the result. Anything the file contains that this version does not understand is skipped and reported, never imported half-way.
 
 = Can I import my rules from Widget Options? =
 
@@ -202,22 +222,26 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
-= 1.3.0 =
-* New: Import from Widget Logic — assisted wizard that translates Widget Logic PHP rules into structured visibility rules, with per-widget decisions for code we cannot translate automatically (always visible / always hidden / skip). Works with data from both Widget Logic 5.x and 6.x.
-* New: "Always" rule type for widgets that should always be shown or always be hidden (used by the Widget Logic import path).
-* New: Settings page redesigned with two tabs (Overview and Import / Export), an Overview "Visibility rules" summary card with total count plus a breakdown by source (Widget Logic / Jetpack / manual) and the last import date per source, and the AyudaWP promo banner at the bottom of each tab.
-* New: Wizard recognises previously imported widgets and adapts the copy ("X of Y already imported · Z pending" or "You already imported all of these") instead of looking like a fresh task.
-* New: "Remove Widget Logic data" cleanup action in Import / Export.
-* Improved: Jetpack import card disables its actions when no legacy data remains in widget instances and explains the state clearly.
-* Improved: Editing a rule from the widget UI preserves its imported origin (Widget Logic / Jetpack) so the Overview breakdown stays accurate.
-* Fixed: False positive in the Jetpack data counter caused by writing a redundant copy of conditions inside widget instances. The plugin now keeps a single source of truth in its own option.
+= 1.4.0 =
+* New: Export and restore — download every visibility rule as a JSON file and load it back later, with a choice of merging it into what you already have or replacing everything. Replaces the placeholder that was in the Import / Export tab, and works as a real backup or as a way to move a setup from staging to production.
+* New: "Capability" rule type — show or hide widgets based on a specific user capability (manage_options, edit_posts, or any capability registered by your plugins), not just by role. The list of capabilities can be tailored with the `ayudawp_wvc_capabilities` filter.
+* New: Three new page conditions — any single content, sticky post, and paginated archive (page 2 and beyond).
+* New: The Widget Logic importer understands many more rules: current_user_can(), is_singular(), is_sticky(), is_paged(), is_page() with no arguments, has_term(), has_category(), is_attachment(), is_privacy_policy(), is_tree(), lists of values such as is_page( array( 1, 2, 3 ) ) in both array notations, and negated conditions such as !is_home() or !is_page(2) && !is_page(3).
+* New: The Widget Logic importer covers WooCommerce shops: is_product(), is_shop(), is_cart(), is_checkout(), is_account_page(), is_product_category(), is_product_tag() and is_woocommerce().
+* New: Widget Logic rules that are just a constant, like true, false or !(true || false), now import as always visible or always hidden instead of asking you to decide.
+* New: The original Widget Logic code is now kept when you import, including for the widgets you decide by hand, so you can still check what each widget used to do even after removing the Widget Logic data.
+* Improved: The Widget Logic notice and the import screen now state that Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026, and explain that the import works even if the plugin is already deactivated or deleted.
+* Improved: Clearer explanations in the importer for the rules that still cannot be translated automatically, so it is easier to decide what to do with each widget.
+* Improved: The Import / Export sections can now be folded away, and each one remembers whether you left it open. Export is now the first section, since the import steps stop being useful once you have run them.
+* Improved: Tested up to WordPress 7.1
+* Fix: The "Dismiss" button on the Jetpack and Widget Logic notices was rendered as an underlined link inside a box instead of a regular button.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/widget-visibility-control/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.3.0 =
-Adds import from Widget Logic (5.x and 6.x) with assisted wizard and per-widget decisions. Redesigned Settings with Overview/Import-Export tabs, source-aware summary card, and a fix for the Jetpack data counter false positive.
+= 1.4.0 =
+Adds JSON export and restore of your rules, a Capability rule and three new page conditions. The Widget Logic importer now translates many more rules, including value lists and negated conditions, and keeps the original code for reference.
 
 == Support ==
 

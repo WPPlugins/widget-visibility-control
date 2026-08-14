@@ -29,6 +29,8 @@ class AyudaWP_WVC_Settings {
 		add_action( 'wp_ajax_ayudawp_wvc_clean_legacy', array( __CLASS__, 'ajax_clean_legacy' ) );
 		add_action( 'wp_ajax_ayudawp_wvc_remigrate', array( __CLASS__, 'ajax_remigrate' ) );
 		add_action( 'wp_ajax_ayudawp_wvc_clean_wl', array( __CLASS__, 'ajax_clean_wl' ) );
+		add_action( 'admin_post_ayudawp_wvc_export', array( __CLASS__, 'handle_export' ) );
+		add_action( 'admin_post_ayudawp_wvc_import_json', array( __CLASS__, 'handle_import_json' ) );
 	}
 
 	/**
@@ -85,9 +87,6 @@ class AyudaWP_WVC_Settings {
 			return;
 		}
 
-		// Thickbox is needed by the promo banner "Install" links.
-		add_thickbox();
-
 		wp_enqueue_style(
 			'ayudawp-wvc-admin-settings',
 			AYUDAWP_WVC_PLUGIN_URL . 'assets/css/admin-settings.css',
@@ -123,6 +122,24 @@ class AyudaWP_WVC_Settings {
 		// Wizard-specific JS only loads when the Import/Export tab is active and there are candidates.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		if ( 'import-export' === $tab ) {
+			wp_enqueue_script(
+				'ayudawp-wvc-admin-collapsible',
+				AYUDAWP_WVC_PLUGIN_URL . 'assets/js/admin-collapsible.js',
+				array(),
+				AYUDAWP_WVC_VERSION,
+				true
+			);
+
+			wp_localize_script(
+				'ayudawp-wvc-admin-collapsible',
+				'ayudawp_wvc_collapsible',
+				array(
+					'collapse' => __( 'Collapse this section', 'widget-visibility-control' ),
+					'expand'   => __( 'Expand this section', 'widget-visibility-control' ),
+				)
+			);
+
+
 			wp_enqueue_script(
 				'ayudawp-wvc-admin-wl-import',
 				AYUDAWP_WVC_PLUGIN_URL . 'assets/js/admin-wl-import.js',
@@ -174,15 +191,21 @@ class AyudaWP_WVC_Settings {
 				</a>
 			</nav>
 
-			<?php
-			if ( 'overview' === $tab ) {
-				self::render_tab_overview( $import_url );
-			} else {
-				self::render_tab_import_export();
-			}
-			?>
+			<div class="ayudawp-wvc-layout">
+				<div class="ayudawp-wvc-main">
+					<?php
+					if ( 'overview' === $tab ) {
+						self::render_tab_overview( $import_url );
+					} else {
+						self::render_tab_import_export();
+					}
+					?>
+				</div>
 
-			<?php self::render_promo_banner(); ?>
+				<aside class="ayudawp-wvc-sidebar" aria-label="<?php esc_attr_e( 'AyudaWP services', 'widget-visibility-control' ); ?>">
+					<?php self::render_promo_banner(); ?>
+				</aside>
+			</div>
 		</div>
 		<?php
 	}
@@ -326,17 +349,22 @@ class AyudaWP_WVC_Settings {
 	}
 
 	/**
-	 * Import / Export tab: Jetpack section, Widget Logic wizard, Widget Options placeholder, Export placeholder.
+	 * Import / Export tab: export and restore, Jetpack section, Widget Logic wizard, Widget Options placeholder.
 	 *
 	 * @return void
 	 */
 	private static function render_tab_import_export() {
-		// Success notice after applying a Widget Logic import.
-		if ( isset( $_GET['wl_imported'] ) || isset( $_GET['wl_hidden'] ) || isset( $_GET['wl_visible'] ) || isset( $_GET['wl_skipped'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$imported = isset( $_GET['wl_imported'] ) ? absint( wp_unslash( $_GET['wl_imported'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$hidden   = isset( $_GET['wl_hidden'] ) ? absint( wp_unslash( $_GET['wl_hidden'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$visible  = isset( $_GET['wl_visible'] ) ? absint( wp_unslash( $_GET['wl_visible'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$skipped  = isset( $_GET['wl_skipped'] ) ? absint( wp_unslash( $_GET['wl_skipped'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		self::render_json_import_notice();
+
+		// Success notice after applying a Widget Logic import. The redirect issued by the
+		// wizard handler signs the counters, so the nonce is verified on its own before
+		// any of the feedback flags is read.
+		$wl_feedback_nonce = isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '';
+		if ( '' !== $wl_feedback_nonce && wp_verify_nonce( $wl_feedback_nonce, 'ayudawp_wvc_wl_import_result' ) ) {
+			$imported = isset( $_GET['wl_imported'] ) ? absint( wp_unslash( $_GET['wl_imported'] ) ) : 0;
+			$hidden   = isset( $_GET['wl_hidden'] ) ? absint( wp_unslash( $_GET['wl_hidden'] ) ) : 0;
+			$visible  = isset( $_GET['wl_visible'] ) ? absint( wp_unslash( $_GET['wl_visible'] ) ) : 0;
+			$skipped  = isset( $_GET['wl_skipped'] ) ? absint( wp_unslash( $_GET['wl_skipped'] ) ) : 0;
 			?>
 			<div class="notice notice-success is-dismissible">
 				<p>
@@ -361,8 +389,15 @@ class AyudaWP_WVC_Settings {
 		?>
 		<div class="ayudawp-wvc-tab-content">
 
+			<?php
+			// Export goes first: once the imports are done they stop being useful,
+			// while exporting stays relevant for backups and staging to production.
+			self::render_export_card();
+			?>
+
 			<div class="card ayudawp-wvc-card" id="jetpack">
-				<h2><?php esc_html_e( 'Jetpack', 'widget-visibility-control' ); ?></h2>
+				<h2 class="ayudawp-wvc-card-toggle" data-card="jetpack"><?php esc_html_e( 'Jetpack', 'widget-visibility-control' ); ?></h2>
+				<div class="ayudawp-wvc-card-body">
 				<p><?php esc_html_e( 'Jetpack Widget Visibility uses the same data format as this plugin. Rules are imported automatically on activation; you can re-run the import or remove the legacy data here.', 'widget-visibility-control' ); ?></p>
 
 				<?php if ( 0 === $jetpack_count ) : ?>
@@ -385,10 +420,42 @@ class AyudaWP_WVC_Settings {
 				</p>
 				<div id="ayudawp-wvc-remigrate-result" style="margin-top:10px;"></div>
 				<div id="ayudawp-wvc-clean-result" style="margin-top:10px;"></div>
+				</div>
 			</div>
 
 			<div class="card ayudawp-wvc-card" id="widget-logic">
-				<h2><?php esc_html_e( 'Widget Logic', 'widget-visibility-control' ); ?></h2>
+				<h2 class="ayudawp-wvc-card-toggle" data-card="widget-logic"><?php esc_html_e( 'Widget Logic', 'widget-visibility-control' ); ?></h2>
+				<div class="ayudawp-wvc-card-body">
+
+				<div class="ayudawp-wvc-inline-notice ayudawp-wvc-inline-notice--warning">
+					<span class="dashicons dashicons-warning" aria-hidden="true"></span>
+					<p>
+						<?php
+						printf(
+							'%1$s <a href="%2$s" target="_blank" rel="noopener noreferrer">%3$s</a>',
+							esc_html__( 'Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026 and no longer receives updates. This import reads the rules Widget Logic left in your database, so it works even if the plugin is already deactivated or deleted.', 'widget-visibility-control' ),
+							esc_url( 'https://wordpress.org/plugins/widget-logic/' ),
+							esc_html__( 'See the plugin page on WordPress.org', 'widget-visibility-control' )
+						);
+						?>
+					</p>
+				</div>
+
+				<?php
+				$wl_snippets = get_option( AYUDAWP_WVC_WL_SNIPPETS_OPTION, array() );
+				$wl_snippets = is_array( $wl_snippets ) ? $wl_snippets : array();
+				if ( $wl_snippets ) :
+					?>
+					<p class="description">
+						<?php
+						printf(
+							/* translators: %d: number of widgets whose original Widget Logic code is stored. */
+							esc_html( _n( 'The original Widget Logic code is kept for %d widget, so you can still check what it used to do.', 'The original Widget Logic code is kept for %d widgets, so you can still check what they used to do.', count( $wl_snippets ), 'widget-visibility-control' ) ),
+							count( $wl_snippets )
+						);
+						?>
+					</p>
+				<?php endif; ?>
 
 				<?php
 				$wl_migrations    = AyudaWP_WVC_Data_Manager::get_migrations();
@@ -453,21 +520,465 @@ class AyudaWP_WVC_Settings {
 					<?php esc_html_e( 'Deletes the global widget_logic option and removes the widget_logic key from every widget instance. Imported rules in our own option are not touched.', 'widget-visibility-control' ); ?>
 				</p>
 				<div id="ayudawp-wvc-clean-wl-result" style="margin-top:10px;"></div>
+				</div>
 			</div>
 
 			<div class="card ayudawp-wvc-card" id="widget-options">
-				<h2><?php esc_html_e( 'Widget Options', 'widget-visibility-control' ); ?></h2>
-				<p><?php esc_html_e( 'Widget Options stores its visibility data in a format that is very different from Widget Logic and Jetpack. An automatic importer is not available yet.', 'widget-visibility-control' ); ?></p>
-				<p><?php esc_html_e( 'If you only used Widget Options for visibility, you can configure equivalent rules here manually — the most common scenarios (pages, post types, taxonomies, user roles, login state) are all supported.', 'widget-visibility-control' ); ?></p>
-			</div>
-
-			<div class="card ayudawp-wvc-card" id="export">
-				<h2><?php esc_html_e( 'Export', 'widget-visibility-control' ); ?></h2>
-				<p><?php esc_html_e( 'Coming soon. Export your widget visibility rules to JSON for backup or migration to another site.', 'widget-visibility-control' ); ?></p>
+				<h2 class="ayudawp-wvc-card-toggle" data-card="widget-options"><?php esc_html_e( 'Widget Options', 'widget-visibility-control' ); ?></h2>
+				<div class="ayudawp-wvc-card-body">
+					<p><?php esc_html_e( 'Widget Options stores its visibility data in a format that is very different from Widget Logic and Jetpack. An automatic importer is not available yet.', 'widget-visibility-control' ); ?></p>
+					<p><?php esc_html_e( 'If you only used Widget Options for visibility, you can configure equivalent rules here manually — the most common scenarios (pages, post types, taxonomies, user roles, login state) are all supported.', 'widget-visibility-control' ); ?></p>
+				</div>
 			</div>
 
 		</div>
 		<?php
+	}
+
+	/**
+	 * Result notice after importing a JSON file.
+	 *
+	 * The redirect that brings the user back here is signed, so the nonce is
+	 * verified on its own before any feedback flag is read.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return void
+	 */
+	private static function render_json_import_notice() {
+		$nonce = isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '';
+		if ( '' === $nonce || ! wp_verify_nonce( $nonce, 'ayudawp_wvc_import_result' ) ) {
+			return;
+		}
+
+		$error = isset( $_GET['wvc_import_error'] ) ? sanitize_key( wp_unslash( $_GET['wvc_import_error'] ) ) : '';
+
+		if ( '' !== $error ) {
+			$messages = array(
+				'nofile'     => __( 'No file was uploaded, or the upload did not complete. Please choose a JSON file and try again.', 'widget-visibility-control' ),
+				'toobig'     => __( 'That file is too large to be an export from this plugin.', 'widget-visibility-control' ),
+				'unreadable' => __( 'The uploaded file could not be read.', 'widget-visibility-control' ),
+				'badjson'    => __( 'That file is not valid JSON.', 'widget-visibility-control' ),
+				'badformat'  => __( 'That JSON file was not exported by Widget Visibility Control.', 'widget-visibility-control' ),
+			);
+			$message  = isset( $messages[ $error ] ) ? $messages[ $error ] : $messages['badformat'];
+			?>
+			<div class="notice notice-error is-dismissible">
+				<p><?php echo esc_html( $message ); ?></p>
+			</div>
+			<?php
+			return;
+		}
+
+		$imported = isset( $_GET['wvc_imported'] ) ? absint( wp_unslash( $_GET['wvc_imported'] ) ) : 0;
+		$skipped  = isset( $_GET['wvc_skipped'] ) ? absint( wp_unslash( $_GET['wvc_skipped'] ) ) : 0;
+		?>
+		<div class="notice notice-success is-dismissible">
+			<p>
+				<?php
+				printf(
+					/* translators: 1: number of widgets imported, 2: number of entries skipped. */
+					esc_html__( 'Import finished: rules restored for %1$d widgets, %2$d entries skipped.', 'widget-visibility-control' ),
+					(int) $imported,
+					(int) $skipped
+				);
+				?>
+			</p>
+			<?php if ( $skipped > 0 ) : ?>
+				<p class="description">
+					<?php esc_html_e( 'Skipped entries used a rule type this version does not understand, or did not look like a widget entry.', 'widget-visibility-control' ); ?>
+				</p>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Export card: download every visibility rule as a JSON file.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return void
+	 */
+	private static function render_export_card() {
+		$conditions = get_option( AYUDAWP_WVC_CONDITIONS_OPTION, array() );
+		$conditions = is_array( $conditions ) ? $conditions : array();
+		$total      = count( $conditions );
+		?>
+		<div class="card ayudawp-wvc-card" id="export">
+			<h2 class="ayudawp-wvc-card-toggle" data-card="export">
+				<?php esc_html_e( 'Export', 'widget-visibility-control' ); ?>
+			</h2>
+			<div class="ayudawp-wvc-card-body">
+				<p><?php esc_html_e( 'Download every visibility rule as a JSON file. Useful as a backup before making changes, and to move your setup from a staging site to production.', 'widget-visibility-control' ); ?></p>
+
+				<?php if ( 0 === $total ) : ?>
+					<p class="ayudawp-wvc-last-import">
+						<span class="dashicons dashicons-info" aria-hidden="true"></span>
+						<?php esc_html_e( 'There are no visibility rules to export yet.', 'widget-visibility-control' ); ?>
+					</p>
+				<?php else : ?>
+					<p class="ayudawp-wvc-last-import">
+						<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+						<?php
+						printf(
+							/* translators: %d: number of widgets with visibility rules. */
+							esc_html( _n( '%d widget with rules ready to export.', '%d widgets with rules ready to export.', $total, 'widget-visibility-control' ) ),
+							(int) $total
+						);
+						?>
+					</p>
+				<?php endif; ?>
+
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="ayudawp_wvc_export" />
+					<?php wp_nonce_field( 'ayudawp_wvc_export' ); ?>
+					<p>
+						<button type="submit" class="button button-primary" <?php disabled( 0 === $total ); ?>>
+							<?php esc_html_e( 'Download JSON', 'widget-visibility-control' ); ?>
+						</button>
+					</p>
+				</form>
+
+				<p class="description">
+					<?php esc_html_e( 'The file records which widget each rule belongs to, along with the plugin version and the site it came from.', 'widget-visibility-control' ); ?>
+				</p>
+
+				<hr style="margin:20px 0;">
+
+				<h3><?php esc_html_e( 'Restore from a file', 'widget-visibility-control' ); ?></h3>
+				<p><?php esc_html_e( 'Load a JSON file exported from this plugin. Rules are matched to widgets by their identifier, so restoring works best on the same site or on a copy of it.', 'widget-visibility-control' ); ?></p>
+
+				<form method="post" enctype="multipart/form-data" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="ayudawp_wvc_import_json" />
+					<?php wp_nonce_field( 'ayudawp_wvc_import_json' ); ?>
+
+					<p>
+						<label class="screen-reader-text" for="ayudawp-wvc-import-file"><?php esc_html_e( 'JSON file', 'widget-visibility-control' ); ?></label>
+						<input type="file" name="ayudawp_wvc_import_file" id="ayudawp-wvc-import-file" accept=".json,application/json" required />
+					</p>
+
+					<fieldset style="margin-bottom:12px;">
+						<legend class="screen-reader-text"><?php esc_html_e( 'What to do with existing rules', 'widget-visibility-control' ); ?></legend>
+						<p>
+							<label>
+								<input type="radio" name="ayudawp_wvc_import_mode" value="merge" checked="checked" />
+								<strong><?php esc_html_e( 'Merge', 'widget-visibility-control' ); ?></strong>
+								&mdash; <?php esc_html_e( 'add the rules from the file and overwrite only the widgets it contains. Everything else is left alone.', 'widget-visibility-control' ); ?>
+							</label>
+						</p>
+						<p>
+							<label>
+								<input type="radio" name="ayudawp_wvc_import_mode" value="replace" />
+								<strong><?php esc_html_e( 'Replace', 'widget-visibility-control' ); ?></strong>
+								&mdash; <?php esc_html_e( 'delete every current rule first, so the site ends up exactly as the file describes.', 'widget-visibility-control' ); ?>
+							</label>
+						</p>
+					</fieldset>
+
+					<p>
+						<button type="submit" class="button">
+							<?php esc_html_e( 'Import file', 'widget-visibility-control' ); ?>
+						</button>
+					</p>
+				</form>
+
+				<p class="description">
+					<?php esc_html_e( 'Rules that do not match anything this version understands are skipped and reported, never imported half-way. Download a backup with the button above before replacing.', 'widget-visibility-control' ); ?>
+				</p>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Handle the export request and stream the JSON file to the browser.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return void
+	 */
+	public static function handle_export() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die(
+				esc_html__( 'You are not allowed to export visibility rules.', 'widget-visibility-control' ),
+				esc_html__( 'Permission denied', 'widget-visibility-control' ),
+				array( 'response' => 403 )
+			);
+		}
+
+		check_admin_referer( 'ayudawp_wvc_export' );
+
+		$conditions = get_option( AYUDAWP_WVC_CONDITIONS_OPTION, array() );
+		$conditions = is_array( $conditions ) ? $conditions : array();
+
+		$payload = array(
+			'format'         => 'widget-visibility-control',
+			'format_version' => 1,
+			'plugin_version' => AYUDAWP_WVC_VERSION,
+			'exported_at'    => gmdate( 'c' ),
+			'site_url'       => home_url(),
+			'widget_count'   => count( $conditions ),
+			'conditions'     => $conditions,
+		);
+
+		if ( false === wp_json_encode( $payload ) ) {
+			wp_die(
+				esc_html__( 'Could not build the export file.', 'widget-visibility-control' ),
+				esc_html__( 'Export failed', 'widget-visibility-control' ),
+				array( 'response' => 500 )
+			);
+		}
+
+		$host = wp_parse_url( home_url(), PHP_URL_HOST );
+		$name = sprintf(
+			'widget-visibility-control-%s-%s.json',
+			sanitize_file_name( $host ? $host : 'site' ),
+			gmdate( 'Y-m-d' )
+		);
+
+		nocache_headers();
+		header( 'Content-Type: application/json; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . $name . '"' );
+
+		// A JSON file download, not HTML: wp_json_encode() is the escaping here.
+		echo wp_json_encode( $payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		exit;
+	}
+
+	/**
+	 * Maximum accepted size of an uploaded export file, in bytes.
+	 *
+	 * @since 1.4.0
+	 */
+	const MAX_IMPORT_BYTES = 2097152;
+
+	/**
+	 * Rule types this version knows how to evaluate.
+	 *
+	 * Anything else in an uploaded file is skipped: importing a rule the
+	 * evaluator does not understand would silently hide widgets.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return array
+	 */
+	private static function allowed_majors() {
+		return array( 'category', 'loggedin', 'author', 'role', 'capability', 'tag', 'date', 'page', 'taxonomy', 'always' );
+	}
+
+	/**
+	 * Validate and clean one widget entry coming from an uploaded file.
+	 *
+	 * Everything is rebuilt from scratch instead of trusting the incoming
+	 * array, so an edited file cannot introduce unexpected keys or values.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param mixed $entry Raw entry from the JSON file.
+	 * @return array|null Clean conditions array, or null when unusable.
+	 */
+	private static function sanitize_imported_entry( $entry ) {
+		if ( ! is_array( $entry ) ) {
+			return null;
+		}
+
+		$clean = array(
+			'action'    => ( isset( $entry['action'] ) && 'hide' === $entry['action'] ) ? 'hide' : 'show',
+			'rules'     => array(),
+			'match_all' => ( isset( $entry['match_all'] ) && '1' === (string) $entry['match_all'] ) ? '1' : '0',
+		);
+
+		$allowed_majors = self::allowed_majors();
+
+		if ( isset( $entry['rules'] ) && is_array( $entry['rules'] ) ) {
+			foreach ( $entry['rules'] as $rule ) {
+				if ( ! is_array( $rule ) || ! isset( $rule['major'] ) ) {
+					return null;
+				}
+
+				$major = sanitize_key( $rule['major'] );
+				if ( ! in_array( $major, $allowed_majors, true ) ) {
+					return null;
+				}
+
+				$minor = isset( $rule['minor'] ) ? sanitize_text_field( (string) $rule['minor'] ) : '';
+
+				$clean['rules'][] = array(
+					'major'        => $major,
+					'minor'        => $minor,
+					'has_children' => empty( $rule['has_children'] ) ? '' : '1',
+				);
+			}
+		}
+
+		// Schedule, rebuilt key by key with the shape the evaluator expects.
+		if ( isset( $entry['schedule'] ) && is_array( $entry['schedule'] ) ) {
+			$schedule        = $entry['schedule'];
+			$schedule_action = isset( $schedule['action'] ) ? sanitize_key( $schedule['action'] ) : '';
+
+			if ( in_array( $schedule_action, array( 'show', 'hide' ), true ) ) {
+				$clean['schedule'] = array(
+					'enabled'     => ! empty( $schedule['enabled'] ),
+					'action'      => $schedule_action,
+					'from'        => isset( $schedule['from'] ) ? sanitize_text_field( (string) $schedule['from'] ) : '',
+					'to'          => isset( $schedule['to'] ) ? sanitize_text_field( (string) $schedule['to'] ) : '',
+					'no_end_date' => ! empty( $schedule['no_end_date'] ),
+				);
+			}
+		}
+
+		// An entry with neither rules nor schedule would be dropped on save.
+		if ( empty( $clean['rules'] ) && empty( $clean['schedule']['action'] ) ) {
+			return null;
+		}
+
+		if ( isset( $entry['_source'] ) ) {
+			$source = sanitize_key( $entry['_source'] );
+			if ( in_array( $source, array( 'widget-logic', 'jetpack' ), true ) ) {
+				$clean['_source'] = $source;
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Handle the import of a previously exported JSON file.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return void
+	 */
+	public static function handle_import_json() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die(
+				esc_html__( 'You are not allowed to import visibility rules.', 'widget-visibility-control' ),
+				esc_html__( 'Permission denied', 'widget-visibility-control' ),
+				array( 'response' => 403 )
+			);
+		}
+
+		check_admin_referer( 'ayudawp_wvc_import_json' );
+
+		$mode = isset( $_POST['ayudawp_wvc_import_mode'] ) ? sanitize_key( wp_unslash( $_POST['ayudawp_wvc_import_mode'] ) ) : 'merge';
+		if ( ! in_array( $mode, array( 'merge', 'replace' ), true ) ) {
+			$mode = 'merge';
+		}
+
+		if ( ! isset( $_FILES['ayudawp_wvc_import_file'] ) || ! isset( $_FILES['ayudawp_wvc_import_file']['error'] ) ) {
+			self::redirect_after_import( 'nofile' );
+		}
+
+		$upload_error = (int) $_FILES['ayudawp_wvc_import_file']['error'];
+		if ( UPLOAD_ERR_OK !== $upload_error ) {
+			self::redirect_after_import( UPLOAD_ERR_INI_SIZE === $upload_error || UPLOAD_ERR_FORM_SIZE === $upload_error ? 'toobig' : 'nofile' );
+		}
+
+		$tmp_name = isset( $_FILES['ayudawp_wvc_import_file']['tmp_name'] )
+			? sanitize_text_field( wp_unslash( $_FILES['ayudawp_wvc_import_file']['tmp_name'] ) )
+			: '';
+
+		// Only a genuine PHP upload is ever read.
+		if ( '' === $tmp_name || ! is_uploaded_file( $tmp_name ) ) {
+			self::redirect_after_import( 'nofile' );
+		}
+
+		$size = isset( $_FILES['ayudawp_wvc_import_file']['size'] ) ? (int) $_FILES['ayudawp_wvc_import_file']['size'] : 0;
+		if ( $size <= 0 || $size > self::MAX_IMPORT_BYTES ) {
+			self::redirect_after_import( 'toobig' );
+		}
+
+		global $wp_filesystem;
+		if ( ! $wp_filesystem ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			WP_Filesystem();
+		}
+
+		$raw = $wp_filesystem ? $wp_filesystem->get_contents( $tmp_name ) : false;
+		if ( false === $raw || '' === $raw ) {
+			self::redirect_after_import( 'unreadable' );
+		}
+
+		$data = json_decode( $raw, true, 32 );
+		if ( ! is_array( $data ) || JSON_ERROR_NONE !== json_last_error() ) {
+			self::redirect_after_import( 'badjson' );
+		}
+
+		if ( ! isset( $data['format'] ) || 'widget-visibility-control' !== $data['format'] ) {
+			self::redirect_after_import( 'badformat' );
+		}
+
+		if ( ! isset( $data['conditions'] ) || ! is_array( $data['conditions'] ) ) {
+			self::redirect_after_import( 'badformat' );
+		}
+
+		$imported = 0;
+		$skipped  = 0;
+		$clean    = array();
+
+		foreach ( $data['conditions'] as $widget_id => $entry ) {
+			$widget_id = sanitize_text_field( (string) $widget_id );
+
+			// Widget ids always look like {base}-{instance number}.
+			if ( ! preg_match( '/^[a-z0-9_\-]+-\d+$/i', $widget_id ) ) {
+				++$skipped;
+				continue;
+			}
+
+			$entry = self::sanitize_imported_entry( $entry );
+			if ( null === $entry ) {
+				++$skipped;
+				continue;
+			}
+
+			$clean[ $widget_id ] = $entry;
+			++$imported;
+		}
+
+		if ( 'replace' === $mode ) {
+			$final = $clean;
+		} else {
+			$existing = get_option( AYUDAWP_WVC_CONDITIONS_OPTION, array() );
+			$existing = is_array( $existing ) ? $existing : array();
+			$final    = array_merge( $existing, $clean );
+		}
+
+		update_option( AYUDAWP_WVC_CONDITIONS_OPTION, $final );
+		AyudaWP_WVC_Data_Manager::record_migration( 'json', $imported );
+
+		self::redirect_after_import( '', $imported, $skipped );
+	}
+
+	/**
+	 * Redirect back to the Import / Export tab with a signed result.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $error    Error code, or empty string on success.
+	 * @param int    $imported Number of widgets imported.
+	 * @param int    $skipped  Number of entries skipped.
+	 * @return void
+	 */
+	private static function redirect_after_import( $error = '', $imported = 0, $skipped = 0 ) {
+		$args = array(
+			'page'     => 'widget-visibility-control',
+			'tab'      => 'import-export',
+			'_wpnonce' => wp_create_nonce( 'ayudawp_wvc_import_result' ),
+		);
+
+		if ( '' !== $error ) {
+			$args['wvc_import_error'] = $error;
+		} else {
+			$args['wvc_imported'] = (int) $imported;
+			$args['wvc_skipped']  = (int) $skipped;
+		}
+
+		$redirect  = add_query_arg( $args, admin_url( 'themes.php' ) );
+		$redirect .= '#export';
+
+		wp_safe_redirect( $redirect );
+		exit;
 	}
 
 	/**
@@ -721,6 +1232,9 @@ class AyudaWP_WVC_Settings {
 				return 'loggedin' === $minor
 					? __( 'user is logged in', 'widget-visibility-control' )
 					: __( 'user is logged out', 'widget-visibility-control' );
+			case 'capability':
+				/* translators: %s: capability name, for example manage_options. */
+				return sprintf( __( 'user can "%s"', 'widget-visibility-control' ), $minor );
 			case 'category':
 				if ( '' === $minor ) {
 					return __( 'any category page', 'widget-visibility-control' );
@@ -761,6 +1275,15 @@ class AyudaWP_WVC_Settings {
 				if ( 'search' === $minor ) {
 					return __( 'search results', 'widget-visibility-control' );
 				}
+				if ( 'singular' === $minor ) {
+					return __( 'any single content', 'widget-visibility-control' );
+				}
+				if ( 'sticky' === $minor ) {
+					return __( 'sticky post', 'widget-visibility-control' );
+				}
+				if ( 'paged' === $minor ) {
+					return __( 'paginated archive (page 2+)', 'widget-visibility-control' );
+				}
 				if ( 0 === strpos( $minor, 'post_type-' ) ) {
 					/* translators: %s: post type slug. */
 					return sprintf( __( 'post type "%s"', 'widget-visibility-control' ), substr( $minor, 10 ) );
@@ -783,7 +1306,7 @@ class AyudaWP_WVC_Settings {
 	}
 
 	/**
-	 * Render the AyudaWP promo banner (horizontal). Replaces the old "Maintenance" card.
+	 * Render the AyudaWP services promo banner (sidebar, 3 random cards).
 	 *
 	 * @return void
 	 */
@@ -791,8 +1314,8 @@ class AyudaWP_WVC_Settings {
 		if ( ! class_exists( 'AyudaWP_WVC_Promo_Banner', false ) ) {
 			return;
 		}
-		$banner = new AyudaWP_WVC_Promo_Banner( 'widget-visibility-control', 'ayudawp-wvc' );
-		$banner->render();
+		$banner = new AyudaWP_WVC_Promo_Banner( 'ayudawp-wvc' );
+		$banner->render_vertical();
 	}
 
 	/**

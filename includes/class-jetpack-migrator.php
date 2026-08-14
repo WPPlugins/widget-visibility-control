@@ -187,7 +187,7 @@ class AyudaWP_Jetpack_Migrator {
 					<a href="<?php echo esc_url( $settings_url ); ?>" class="button">
 						<?php esc_html_e( 'Open Import / Export', 'widget-visibility-control' ); ?>
 					</a>
-					<button type="button" class="button button-link" id="ayudawp-wvc-dismiss-notice" style="margin-left: 10px;">
+					<button type="button" class="button" id="ayudawp-wvc-dismiss-notice" style="margin-left: 6px;">
 						<?php esc_html_e( 'Dismiss', 'widget-visibility-control' ); ?>
 					</button>
 				</p>
@@ -220,7 +220,7 @@ class AyudaWP_Jetpack_Migrator {
 					<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-primary">
 						<?php esc_html_e( 'Open Import / Export', 'widget-visibility-control' ); ?>
 					</a>
-					<button type="button" class="button button-link" id="ayudawp-wvc-dismiss-notice" style="margin-left: 10px;">
+					<button type="button" class="button" id="ayudawp-wvc-dismiss-notice" style="margin-left: 6px;">
 						<?php esc_html_e( 'Dismiss', 'widget-visibility-control' ); ?>
 					</button>
 				</p>

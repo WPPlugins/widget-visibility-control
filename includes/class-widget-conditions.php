@@ -277,6 +277,47 @@ class AyudaWP_Widget_Conditions {
 			$data['role'][] = array( (string) $role_key, $role['name'] );
 		}
 
+		// Capabilities, gathered from every registered role.
+		$data['capability'] = array();
+		$capabilities       = array();
+
+		foreach ( $wp_roles->roles as $role ) {
+			if ( empty( $role['capabilities'] ) || ! is_array( $role['capabilities'] ) ) {
+				continue;
+			}
+			foreach ( $role['capabilities'] as $cap => $granted ) {
+				// Skip the legacy user levels: they are noise in the dropdown.
+				if ( ! $granted || preg_match( '/^level_\d+$/', $cap ) ) {
+					continue;
+				}
+				$capabilities[ $cap ] = true;
+			}
+		}
+
+		$capabilities = array_keys( $capabilities );
+		sort( $capabilities );
+
+		/**
+		 * Filters the list of capabilities offered by the Capability rule.
+		 *
+		 * Useful to trim the list down to the handful of capabilities a site
+		 * actually cares about, or to add one that a plugin checks but never
+		 * assigns to a role.
+		 *
+		 * @since 1.4.0
+		 *
+		 * @param array $capabilities Capability names, alphabetically sorted.
+		 */
+		$capabilities = apply_filters( 'ayudawp_wvc_capabilities', $capabilities );
+
+		foreach ( (array) $capabilities as $capability ) {
+			$capability = (string) $capability;
+			if ( '' === $capability ) {
+				continue;
+			}
+			$data['capability'][] = array( $capability, $capability );
+		}
+
 		// Tags.
 		$data['tag']   = array();
 		$data['tag'][] = array( '', __( 'All tag pages', 'widget-visibility-control' ) );
@@ -311,6 +352,9 @@ class AyudaWP_Widget_Conditions {
 		$data['page'][] = array( 'archive', __( 'Archive page', 'widget-visibility-control' ) );
 		$data['page'][] = array( '404', __( '404 error page', 'widget-visibility-control' ) );
 		$data['page'][] = array( 'search', __( 'Search results', 'widget-visibility-control' ) );
+		$data['page'][] = array( 'singular', __( 'Any single content', 'widget-visibility-control' ) );
+		$data['page'][] = array( 'sticky', __( 'Sticky post', 'widget-visibility-control' ) );
+		$data['page'][] = array( 'paged', __( 'Paginated archive (page 2+)', 'widget-visibility-control' ) );
 
 		$post_types                  = get_post_types( array( 'public' => true ), 'objects' );
 		$post_types_options          = array();
@@ -539,10 +583,18 @@ class AyudaWP_Widget_Conditions {
 						esc_html_x( 'Hide', 'Widget visibility action', 'widget-visibility-control' )
 					);
 
+					$allowed_select = array(
+						'select' => array( 'name' => array() ),
+						'option' => array(
+							'value'    => array(),
+							'selected' => array(),
+						),
+					);
+
 					printf(
 						/* translators: %s: dropdown select for show/hide action */
 						esc_html_x( '%s if:', 'Widget visibility: show/hide dropdown', 'widget-visibility-control' ),
-						$action_select // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above
+						wp_kses( $action_select, $allowed_select )
 					);
 					?>
 				</div>
@@ -567,6 +619,7 @@ class AyudaWP_Widget_Conditions {
 									<option value="author" <?php selected( 'author', $rule['major'] ); ?>><?php esc_html_e( 'Author', 'widget-visibility-control' ); ?></option>
 									<option value="loggedin" <?php selected( 'loggedin', $rule['major'] ); ?>><?php esc_html_e( 'User', 'widget-visibility-control' ); ?></option>
 									<option value="role" <?php selected( 'role', $rule['major'] ); ?>><?php esc_html_e( 'Role', 'widget-visibility-control' ); ?></option>
+									<option value="capability" <?php selected( 'capability', $rule['major'] ); ?>><?php esc_html_e( 'Capability', 'widget-visibility-control' ); ?></option>
 									<option value="tag" <?php selected( 'tag', $rule['major'] ); ?>><?php esc_html_e( 'Tag', 'widget-visibility-control' ); ?></option>
 									<option value="date" <?php selected( 'date', $rule['major'] ); ?>><?php esc_html_e( 'Date', 'widget-visibility-control' ); ?></option>
 									<option value="page" <?php selected( 'page', $rule['major'] ); ?>><?php esc_html_e( 'Page', 'widget-visibility-control' ); ?></option>
@@ -1182,6 +1235,10 @@ class AyudaWP_Widget_Conditions {
 				}
 				break;
 
+			case 'capability':
+				$result = ! empty( $rule['minor'] ) && current_user_can( $rule['minor'] );
+				break;
+
 			case 'tag':
 				$result = self::evaluate_tag_rule( $rule );
 				break;
@@ -1332,6 +1389,15 @@ class AyudaWP_Widget_Conditions {
 
 			case 'search':
 				return is_search();
+
+			case 'singular':
+				return is_singular();
+
+			case 'sticky':
+				return is_singular() && is_sticky( get_queried_object_id() );
+
+			case 'paged':
+				return is_paged();
 
 			default:
 				if ( strpos( $rule['minor'], 'post_type-' ) === 0 ) {

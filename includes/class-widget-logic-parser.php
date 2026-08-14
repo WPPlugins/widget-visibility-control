@@ -25,6 +25,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 class AyudaWP_WVC_Widget_Logic_Parser {
 
 	/**
+	 * Maximum number of values accepted in a list argument.
+	 *
+	 * Each value becomes a stored rule evaluated on every request, so a huge
+	 * list is refused rather than imported.
+	 *
+	 * @since 1.4.0
+	 */
+	const MAX_LIST_ITEMS = 100;
+
+	/**
 	 * Public entry point.
 	 *
 	 * @param string $logic Raw Widget Logic expression as stored in the database.
@@ -215,6 +225,24 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				$tokens[] = array(
 					'type'  => 'COMMA',
 					'value' => ',',
+				);
+				$i++;
+				continue;
+			}
+
+			if ( '[' === $ch ) {
+				$tokens[] = array(
+					'type'  => 'LBRACKET',
+					'value' => '[',
+				);
+				$i++;
+				continue;
+			}
+
+			if ( ']' === $ch ) {
+				$tokens[] = array(
+					'type'  => 'RBRACKET',
+					'value' => ']',
 				);
 				$i++;
 				continue;
@@ -473,18 +501,39 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	}
 
 	/**
-	 * Parse a function-call argument: NUMBER, STRING, TRUE or FALSE.
+	 * Parse a function-call argument: NUMBER, STRING, TRUE, FALSE or a list.
+	 *
+	 * Lists are accepted in both notations, `array( 1, 2 )` and `[ 1, 2 ]`, and
+	 * come back as a single descriptor of type `array` holding the parsed items.
+	 *
+	 * @since 1.4.0 Lists of literals are supported.
 	 *
 	 * @param array $tokens Token list.
 	 * @param int   $pos    Current position (by reference).
 	 * @return array Argument descriptor.
-	 * @throws Exception When the argument is not a simple literal.
+	 * @throws Exception When the argument is not a simple literal or a list of them.
 	 */
 	private static function parse_arg( $tokens, &$pos ) {
 		if ( $pos >= count( $tokens ) ) {
 			throw new Exception( esc_html__( 'Unexpected end of expression in argument.', 'widget-visibility-control' ) );
 		}
 		$tok = $tokens[ $pos ];
+
+		// Long array syntax: array( ... ).
+		if ( 'IDENT' === $tok['type'] && 'array' === strtolower( $tok['value'] ) ) {
+			$pos++;
+			if ( $pos >= count( $tokens ) || 'LPAREN' !== $tokens[ $pos ]['type'] ) {
+				throw new Exception( esc_html__( 'Malformed array argument.', 'widget-visibility-control' ) );
+			}
+			$pos++;
+			return self::parse_arg_list( $tokens, $pos, 'RPAREN' );
+		}
+
+		// Short array syntax: [ ... ].
+		if ( 'LBRACKET' === $tok['type'] ) {
+			$pos++;
+			return self::parse_arg_list( $tokens, $pos, 'RBRACKET' );
+		}
 		if ( 'NUMBER' === $tok['type'] ) {
 			$pos++;
 			return array(
@@ -518,12 +567,81 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	}
 
 	/**
+	 * Parse the items of a list argument up to its closing token.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array  $tokens  Token list.
+	 * @param int    $pos     Current position (by reference).
+	 * @param string $closing Token type that closes the list (RPAREN or RBRACKET).
+	 * @return array Argument descriptor of type `array`.
+	 * @throws Exception When the list is not closed or holds a non-literal item.
+	 */
+	private static function parse_arg_list( $tokens, &$pos, $closing ) {
+		$items = array();
+
+		if ( $pos < count( $tokens ) && $closing !== $tokens[ $pos ]['type'] ) {
+			$items[] = self::parse_arg( $tokens, $pos );
+			while ( $pos < count( $tokens ) && 'COMMA' === $tokens[ $pos ]['type'] ) {
+				$pos++;
+				// Tolerate a trailing comma before the closing token.
+				if ( $pos < count( $tokens ) && $closing === $tokens[ $pos ]['type'] ) {
+					break;
+				}
+				$items[] = self::parse_arg( $tokens, $pos );
+			}
+		}
+
+		if ( $pos >= count( $tokens ) || $closing !== $tokens[ $pos ]['type'] ) {
+			throw new Exception( esc_html__( 'Malformed array argument.', 'widget-visibility-control' ) );
+		}
+		$pos++;
+
+		foreach ( $items as $item ) {
+			if ( 'array' === $item['type'] ) {
+				throw new Exception( esc_html__( 'Nested arrays are not supported.', 'widget-visibility-control' ) );
+			}
+		}
+
+		// Every value becomes a stored rule that is evaluated on each request,
+		// so refuse absurdly long lists instead of importing them.
+		if ( count( $items ) > self::MAX_LIST_ITEMS ) {
+			throw new Exception(
+				esc_html(
+					sprintf(
+						/* translators: %d: maximum number of values allowed in a list. */
+						__( 'This list has too many values to import (limit is %d).', 'widget-visibility-control' ),
+						self::MAX_LIST_ITEMS
+					)
+				)
+			);
+		}
+
+		return array(
+			'type'  => 'array',
+			'value' => $items,
+		);
+	}
+
+	/**
 	 * Convert an AST to the structured rules array (or report unsupported).
 	 *
 	 * @param array $ast Root AST node.
 	 * @return array
 	 */
 	private static function ast_to_rules( $ast ) {
+		$ast = self::collapse_nots( $ast );
+
+		// Expressions made only of true/false collapse to a constant, which is
+		// how Widget Logic users park a widget as always on or always off.
+		$constant = self::constant_value( $ast );
+		if ( null !== $constant ) {
+			$ast = array(
+				'type'  => 'bool',
+				'value' => $constant,
+			);
+		}
+
 		// Bool literals at the top.
 		if ( 'bool' === $ast['type'] ) {
 			if ( $ast['value'] ) {
@@ -546,8 +664,43 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			);
 		}
 
-		// Group children depending on root operator.
+		// First pass: translate the tree as it is, keeping every condition positive.
+		$direct = self::rules_from_tree( $ast, false );
+		if ( 'ok' === $direct['status'] ) {
+			return $direct;
+		}
+
+		// Second pass: if the whole expression is a negation, De Morgan turns it
+		// into an equivalent positive tree evaluated with the `hide` action.
+		$negated = self::negate_tree( $ast );
+		if ( null !== $negated ) {
+			$flipped = self::rules_from_tree( $negated, true );
+			if ( 'ok' === $flipped['status'] ) {
+				return $flipped;
+			}
+		}
+
+		return $direct;
+	}
+
+	/**
+	 * Translate an AST whose conditions are all positive into a rules array.
+	 *
+	 * When $negated is true the caller has already applied De Morgan, so the
+	 * widget must be hidden when the conditions match instead of shown.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $ast     AST node (call, not-of-call, and, or).
+	 * @param bool  $negated Whether the original expression was the negation of this tree.
+	 * @return array Result array with status ok or unsupported.
+	 */
+	private static function rules_from_tree( $ast, $negated ) {
+		$action = $negated ? 'hide' : 'show';
+
 		if ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
+			// The conjunction is read straight from this tree: when the caller
+			// applied De Morgan, negate_tree() already swapped AND and OR.
 			$match_all = ( 'and' === $ast['type'] ) ? '1' : '0';
 			$leaves    = $ast['children'];
 
@@ -555,34 +708,44 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				if ( 'and' === $leaf['type'] || 'or' === $leaf['type'] ) {
 					return array(
 						'status' => 'unsupported',
-						'reason' => __( 'Mixed AND / OR trees are not supported in phase 1.', 'widget-visibility-control' ),
+						'reason' => __( 'This rule mixes AND and OR. A widget can only use one of the two at a time.', 'widget-visibility-control' ),
 					);
 				}
 			}
 
 			$rules = array();
 			foreach ( $leaves as $leaf ) {
-				$rule = self::leaf_to_rule( $leaf );
-				if ( null === $rule ) {
+				$leaf_rules = self::leaf_to_rules( $leaf );
+				if ( null === $leaf_rules ) {
 					return array(
 						'status' => 'unsupported',
 						'reason' => self::describe_unsupported_leaf( $leaf ),
 					);
 				}
-				$rules[] = $rule;
+				$rules = array_merge( $rules, $leaf_rules );
+			}
+
+			// A list of values expands to several rules joined with OR, so it
+			// cannot live inside a condition that ends up joined with AND: the
+			// stored format keeps a single AND/OR switch for the whole widget.
+			if ( '1' === $match_all && count( $rules ) > count( $leaves ) ) {
+				return array(
+					'status' => 'unsupported',
+					'reason' => __( 'This rule uses a list of values inside an AND condition, which cannot be stored yet.', 'widget-visibility-control' ),
+				);
 			}
 
 			return array(
 				'status'    => 'ok',
-				'action'    => 'show',
+				'action'    => $action,
 				'match_all' => $match_all,
 				'rules'     => $rules,
 			);
 		}
 
 		// Single leaf at root.
-		$rule = self::leaf_to_rule( $ast );
-		if ( null === $rule ) {
+		$rules = self::leaf_to_rules( $ast );
+		if ( null === $rules ) {
 			return array(
 				'status' => 'unsupported',
 				'reason' => self::describe_unsupported_leaf( $ast ),
@@ -591,30 +754,156 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 
 		return array(
 			'status'    => 'ok',
-			'action'    => 'show',
+			'action'    => $action,
 			'match_all' => '0',
-			'rules'     => array( $rule ),
+			'rules'     => $rules,
 		);
 	}
 
 	/**
-	 * Translate a single leaf node (call or `!call`) to a rule, or null if unsupported.
+	 * Return the positive tree T such that the given AST is equivalent to NOT T.
+	 *
+	 * Handles a negated expression, and the two De Morgan shapes where every
+	 * branch of an AND/OR is negated. Returns null when the expression is not a
+	 * whole negation, for instance when a negated condition is mixed with a
+	 * positive one: that needs per-rule negation, which the stored format does
+	 * not support.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $ast AST node.
+	 * @return array|null Equivalent positive AST, or null.
+	 */
+	private static function negate_tree( $ast ) {
+		if ( 'not' === $ast['type'] ) {
+			return $ast['child'];
+		}
+
+		if ( 'and' !== $ast['type'] && 'or' !== $ast['type'] ) {
+			return null;
+		}
+
+		$children = array();
+		foreach ( $ast['children'] as $child ) {
+			if ( 'not' !== $child['type'] ) {
+				return null;
+			}
+			$children[] = $child['child'];
+		}
+
+		// not(A) and not(B) is not(A or B); not(A) or not(B) is not(A and B).
+		return array(
+			'type'     => ( 'and' === $ast['type'] ) ? 'or' : 'and',
+			'children' => $children,
+		);
+	}
+
+	/**
+	 * Resolve an expression built only from true/false literals.
+	 *
+	 * Widget Logic accepts things like `true`, `false && true` or `!(true ||
+	 * false)`, which people use to park a widget as always visible or always
+	 * hidden. They carry no condition, so they fold into a single boolean.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $ast AST node.
+	 * @return bool|null The constant value, or null if the expression has conditions.
+	 */
+	private static function constant_value( $ast ) {
+		if ( ! isset( $ast['type'] ) ) {
+			return null;
+		}
+
+		if ( 'bool' === $ast['type'] ) {
+			return (bool) $ast['value'];
+		}
+
+		if ( 'not' === $ast['type'] ) {
+			$child = self::constant_value( $ast['child'] );
+			return ( null === $child ) ? null : ! $child;
+		}
+
+		if ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
+			$is_and = ( 'and' === $ast['type'] );
+			$result = $is_and;
+			foreach ( $ast['children'] as $child ) {
+				$value = self::constant_value( $child );
+				if ( null === $value ) {
+					return null;
+				}
+				$result = $is_and ? ( $result && $value ) : ( $result || $value );
+			}
+			return $result;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Collapse pairs of negations so that `!!is_home()` behaves as `is_home()`.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $ast AST node.
+	 * @return array Normalised AST node.
+	 */
+	private static function collapse_nots( $ast ) {
+		if ( ! isset( $ast['type'] ) ) {
+			return $ast;
+		}
+
+		if ( 'not' === $ast['type'] ) {
+			$child = self::collapse_nots( $ast['child'] );
+			if ( 'not' === $child['type'] ) {
+				return $child['child'];
+			}
+			return array(
+				'type'  => 'not',
+				'child' => $child,
+			);
+		}
+
+		if ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
+			$children = array();
+			foreach ( $ast['children'] as $child ) {
+				$children[] = self::collapse_nots( $child );
+			}
+			return array(
+				'type'     => $ast['type'],
+				'children' => $children,
+			);
+		}
+
+		return $ast;
+	}
+
+	/**
+	 * Translate a single leaf node (call or `!call`) to rules, or null if unsupported.
+	 *
+	 * A single call can produce more than one rule when it takes a list of
+	 * values, as in `is_page( array( 1, 2 ) )`.
+	 *
+	 * @since 1.4.0 Returns a list of rules instead of a single rule.
 	 *
 	 * @param array $node Leaf AST node.
-	 * @return array|null
+	 * @return array|null List of rules, or null when the leaf cannot be translated.
 	 */
-	private static function leaf_to_rule( $node ) {
+	private static function leaf_to_rules( $node ) {
 		if ( 'not' === $node['type'] ) {
 			$child = $node['child'];
 			if ( 'call' !== $child['type'] ) {
 				return null;
 			}
-			// Only `!is_user_logged_in()` is accepted.
+			// `!is_user_logged_in()` maps to a positive rule of its own, which is
+			// what lets it be mixed with other positive conditions.
 			if ( 'is_user_logged_in' === $child['fn'] && empty( $child['args'] ) ) {
 				return array(
-					'major'        => 'loggedin',
-					'minor'        => 'loggedout',
-					'has_children' => '',
+					array(
+						'major'        => 'loggedin',
+						'minor'        => 'loggedout',
+						'has_children' => '',
+					),
 				);
 			}
 			return null;
@@ -637,225 +926,327 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 		if ( 'call' === $node['type'] ) {
 			return sprintf(
 				/* translators: %s: function name. */
-				__( 'Function not supported in phase 1: %s', 'widget-visibility-control' ),
+				__( 'This function cannot be translated automatically: %s', 'widget-visibility-control' ),
 				$node['fn'] . '()'
 			);
 		}
 		if ( 'not' === $node['type'] && isset( $node['child']['type'] ) && 'call' === $node['child']['type'] ) {
 			return sprintf(
 				/* translators: %s: function name being negated. */
-				__( 'Negation is only supported for is_user_logged_in. Got: !%s', 'widget-visibility-control' ),
+				__( 'This rule mixes a negated condition with positive ones, which cannot be stored yet. Negated: !%s', 'widget-visibility-control' ),
 				$node['child']['fn'] . '()'
 			);
 		}
-		return __( 'Expression shape not supported.', 'widget-visibility-control' );
+		return __( 'The shape of this expression cannot be translated automatically.', 'widget-visibility-control' );
 	}
 
 	/**
-	 * Map a function call to a single rule, or null if unsupported.
+	 * Map a function call to a list of rules, or null if unsupported.
+	 *
+	 * Calls that take a list of values, such as `is_page( array( 1, 2 ) )`,
+	 * expand to one rule per value. Whether that expansion can actually be
+	 * stored is decided upstream, in rules_from_tree().
+	 *
+	 * @since 1.4.0 Returns a list of rules and understands list arguments.
 	 *
 	 * @param string $fn   Function name.
 	 * @param array  $args Argument descriptors.
-	 * @return array|null
+	 * @return array|null List of rules, or null when the call cannot be translated.
 	 */
 	private static function map_call_to_rule( $fn, $args ) {
 		$fn = strtolower( $fn );
 
+		// An empty list behaves like calling the function with no arguments.
+		if ( 1 === count( $args ) && 'array' === $args[0]['type'] && empty( $args[0]['value'] ) ) {
+			$args = array();
+		}
+
 		switch ( $fn ) {
 			case 'is_home':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', 'posts' );
+					return self::rules( 'page', 'posts' );
 				}
 				return null;
 
 			case 'is_front_page':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', 'front' );
+					return self::rules( 'page', 'front' );
 				}
 				return null;
 
 			case 'is_archive':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', 'archive' );
+					return self::rules( 'page', 'archive' );
 				}
 				return null;
 
 			case 'is_search':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', 'search' );
+					return self::rules( 'page', 'search' );
 				}
 				return null;
 
 			case 'is_404':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', '404' );
+					return self::rules( 'page', '404' );
 				}
 				return null;
 
 			case 'is_date':
 				if ( empty( $args ) ) {
-					return self::rule( 'date', '' );
+					return self::rules( 'date', '' );
 				}
 				return null;
 
 			case 'is_day':
 				if ( empty( $args ) ) {
-					return self::rule( 'date', 'day' );
+					return self::rules( 'date', 'day' );
 				}
 				return null;
 
 			case 'is_month':
 				if ( empty( $args ) ) {
-					return self::rule( 'date', 'month' );
+					return self::rules( 'date', 'month' );
 				}
 				return null;
 
 			case 'is_year':
 				if ( empty( $args ) ) {
-					return self::rule( 'date', 'year' );
+					return self::rules( 'date', 'year' );
 				}
 				return null;
 
 			case 'is_user_logged_in':
 				if ( empty( $args ) ) {
-					return self::rule( 'loggedin', 'loggedin' );
+					return self::rules( 'loggedin', 'loggedin' );
 				}
 				return null;
 
 			case 'is_single':
 				if ( empty( $args ) ) {
-					return self::rule( 'page', 'post_type-post' );
+					return self::rules( 'page', 'post_type-post' );
+				}
+				return null;
+
+			case 'is_sticky':
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'sticky' );
+				}
+				return null;
+
+			case 'is_paged':
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'paged' );
+				}
+				return null;
+
+			case 'current_user_can':
+				if ( 1 === count( $args ) && 'string' === $args[0]['type'] ) {
+					$cap = sanitize_key( $args[0]['value'] );
+					if ( '' !== $cap ) {
+						return self::rules( 'capability', $cap );
+					}
 				}
 				return null;
 
 			case 'is_singular':
-				if ( 1 === count( $args ) && 'string' === $args[0]['type'] ) {
-					$pt = sanitize_key( $args[0]['value'] );
-					if ( '' !== $pt ) {
-						return self::rule( 'page', 'post_type-' . $pt );
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'singular' );
+				}
+				if ( 1 === count( $args ) ) {
+					$items = self::expand_arg( $args[0] );
+					$rules = array();
+					foreach ( $items as $item ) {
+						if ( 'string' !== $item['type'] ) {
+							return null;
+						}
+						$post_type = sanitize_key( $item['value'] );
+						if ( '' === $post_type ) {
+							return null;
+						}
+						$rules[] = self::rule( 'page', 'post_type-' . $post_type );
 					}
+					return $rules ? $rules : null;
 				}
 				return null;
 
 			case 'is_post_type_archive':
-				if ( 1 === count( $args ) && 'string' === $args[0]['type'] ) {
-					$pt = sanitize_key( $args[0]['value'] );
-					if ( '' !== $pt ) {
-						return self::rule( 'page', 'post_type_archive-' . $pt );
+				if ( 1 === count( $args ) ) {
+					$items = self::expand_arg( $args[0] );
+					$rules = array();
+					foreach ( $items as $item ) {
+						if ( 'string' !== $item['type'] ) {
+							return null;
+						}
+						$post_type = sanitize_key( $item['value'] );
+						if ( '' === $post_type ) {
+							return null;
+						}
+						$rules[] = self::rule( 'page', 'post_type_archive-' . $post_type );
 					}
+					return $rules ? $rules : null;
 				}
 				return null;
 
 			case 'is_page':
+				// Without arguments it means "any page", same as is_singular('page').
 				if ( empty( $args ) ) {
-					return null;
+					return self::rules( 'page', 'post_type-page' );
 				}
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'page', (string) $arg['value'] );
-					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_page_ref( $arg['value'] );
-						if ( null !== $id ) {
-							return self::rule( 'page', (string) $id );
-						}
-					}
+					return self::rules_from_page_arg( $args[0] );
 				}
 				return null;
 
 			case 'is_category':
 				if ( empty( $args ) ) {
-					return self::rule( 'category', '' );
+					return self::rules( 'category', '' );
 				}
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'category', (string) $arg['value'] );
-					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_term_ref( $arg['value'], 'category' );
-						if ( null !== $id ) {
-							return self::rule( 'category', (string) $id );
-						}
-					}
+					return self::rules_from_term_arg( $args[0], 'category', 'category' );
 				}
 				return null;
 
 			case 'in_category':
+			case 'has_category':
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'category', (string) $arg['value'] );
+					return self::rules_from_term_arg( $args[0], 'category', 'category' );
+				}
+				return null;
+
+			case 'is_attachment':
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'post_type-attachment' );
+				}
+				return null;
+
+			case 'is_privacy_policy':
+				if ( empty( $args ) ) {
+					$policy = (int) get_option( 'wp_page_for_privacy_policy' );
+					if ( $policy > 0 ) {
+						return self::rules( 'page', (string) $policy );
 					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_term_ref( $arg['value'], 'category' );
-						if ( null !== $id ) {
-							return self::rule( 'category', (string) $id );
-						}
+				}
+				return null;
+
+			case 'is_tree':
+				// Widget Logic's is_tree() means "this page or any descendant".
+				if ( 1 === count( $args ) ) {
+					$rules = self::rules_from_page_arg( $args[0] );
+					if ( null === $rules ) {
+						return null;
 					}
+					foreach ( $rules as $i => $rule ) {
+						$rules[ $i ]['has_children'] = '1';
+					}
+					return $rules;
+				}
+				return null;
+
+			// --- WooCommerce -------------------------------------------------
+			case 'is_product':
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'post_type-product' );
+				}
+				return null;
+
+			case 'is_shop':
+				if ( empty( $args ) ) {
+					return self::rules( 'page', 'post_type_archive-product' );
+				}
+				return null;
+
+			case 'is_cart':
+			case 'is_checkout':
+			case 'is_account_page':
+				if ( empty( $args ) ) {
+					$page_id = self::resolve_woocommerce_page( $fn );
+					if ( null !== $page_id ) {
+						return self::rules( 'page', (string) $page_id );
+					}
+				}
+				return null;
+
+			case 'is_product_category':
+				if ( empty( $args ) ) {
+					return self::rules( 'taxonomy', 'product_cat' );
+				}
+				if ( 1 === count( $args ) ) {
+					return self::rules_from_taxonomy_terms( $args[0], 'product_cat' );
+				}
+				return null;
+
+			case 'is_product_tag':
+				if ( empty( $args ) ) {
+					return self::rules( 'taxonomy', 'product_tag' );
+				}
+				if ( 1 === count( $args ) ) {
+					return self::rules_from_taxonomy_terms( $args[0], 'product_tag' );
+				}
+				return null;
+
+			case 'is_woocommerce':
+				// Any shop page: the product archive, a single product, or a
+				// product taxonomy. Expands to the same set WooCommerce checks.
+				if ( empty( $args ) ) {
+					return array(
+						self::rule( 'page', 'post_type_archive-product' ),
+						self::rule( 'page', 'post_type-product' ),
+						self::rule( 'taxonomy', 'product_cat' ),
+						self::rule( 'taxonomy', 'product_tag' ),
+					);
 				}
 				return null;
 
 			case 'is_tag':
 				if ( empty( $args ) ) {
-					return self::rule( 'tag', '' );
+					return self::rules( 'tag', '' );
 				}
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'tag', (string) $arg['value'] );
-					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_term_ref( $arg['value'], 'post_tag' );
-						if ( null !== $id ) {
-							return self::rule( 'tag', (string) $id );
-						}
-					}
+					return self::rules_from_term_arg( $args[0], 'post_tag', 'tag' );
 				}
 				return null;
 
 			case 'has_tag':
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'tag', (string) $arg['value'] );
-					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_term_ref( $arg['value'], 'post_tag' );
-						if ( null !== $id ) {
-							return self::rule( 'tag', (string) $id );
-						}
-					}
+					return self::rules_from_term_arg( $args[0], 'post_tag', 'tag' );
 				}
 				return null;
 
 			case 'is_author':
 				if ( empty( $args ) ) {
-					return self::rule( 'author', '' );
+					return self::rules( 'author', '' );
 				}
 				if ( 1 === count( $args ) ) {
-					$arg = $args[0];
-					if ( 'number' === $arg['type'] ) {
-						return self::rule( 'author', (string) $arg['value'] );
-					}
-					if ( 'string' === $arg['type'] ) {
-						$id = self::resolve_user_ref( $arg['value'] );
-						if ( null !== $id ) {
-							return self::rule( 'author', (string) $id );
+					$items = self::expand_arg( $args[0] );
+					$rules = array();
+					foreach ( $items as $item ) {
+						if ( 'number' === $item['type'] ) {
+							$rules[] = self::rule( 'author', (string) $item['value'] );
+							continue;
 						}
+						if ( 'string' === $item['type'] ) {
+							$id = self::resolve_user_ref( $item['value'] );
+							if ( null === $id ) {
+								return null;
+							}
+							$rules[] = self::rule( 'author', (string) $id );
+							continue;
+						}
+						return null;
 					}
+					return $rules ? $rules : null;
 				}
 				return null;
 
 			case 'is_tax':
 				if ( empty( $args ) ) {
-					return self::rule( 'taxonomy', '' );
+					return self::rules( 'taxonomy', '' );
 				}
 				if ( 1 === count( $args ) && 'string' === $args[0]['type'] ) {
 					$tax = sanitize_key( $args[0]['value'] );
 					if ( '' !== $tax ) {
-						return self::rule( 'taxonomy', $tax );
+						return self::rules( 'taxonomy', $tax );
 					}
 				}
 				if ( 2 === count( $args ) && 'string' === $args[0]['type'] ) {
@@ -863,21 +1254,177 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 					if ( '' === $tax ) {
 						return null;
 					}
-					$term_ref = $args[1];
-					$term_id  = null;
-					if ( 'number' === $term_ref['type'] ) {
-						$term_id = (int) $term_ref['value'];
-					} elseif ( 'string' === $term_ref['type'] ) {
-						$term_id = self::resolve_term_ref( $term_ref['value'], $tax );
+					return self::rules_from_taxonomy_terms( $args[1], $tax );
+				}
+				return null;
+
+			case 'has_term':
+				// Note the argument order is the reverse of is_tax(): term first.
+				if ( 2 === count( $args ) && 'string' === $args[1]['type'] ) {
+					$tax = sanitize_key( $args[1]['value'] );
+					if ( '' === $tax ) {
+						return null;
 					}
-					if ( null !== $term_id ) {
-						return self::rule( 'taxonomy', $tax . '_tax_' . $term_id );
-					}
+					return self::rules_from_taxonomy_terms( $args[0], $tax );
 				}
 				return null;
 		}
 
 		return null;
+	}
+
+	/**
+	 * Resolve the page id behind a WooCommerce endpoint function.
+	 *
+	 * Returns null when WooCommerce is not installed or the page is not set, so
+	 * the rule is reported as untranslatable instead of pointing nowhere.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $fn Function name (is_cart, is_checkout, is_account_page).
+	 * @return int|null
+	 */
+	private static function resolve_woocommerce_page( $fn ) {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			return null;
+		}
+
+		$map = array(
+			'is_cart'         => 'cart',
+			'is_checkout'     => 'checkout',
+			'is_account_page' => 'myaccount',
+		);
+
+		if ( ! isset( $map[ $fn ] ) ) {
+			return null;
+		}
+
+		$page_id = (int) wc_get_page_id( $map[ $fn ] );
+
+		return $page_id > 0 ? $page_id : null;
+	}
+
+	/**
+	 * Normalise an argument descriptor to a list of scalar descriptors.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $arg Argument descriptor.
+	 * @return array List of scalar argument descriptors.
+	 */
+	private static function expand_arg( $arg ) {
+		if ( 'array' === $arg['type'] ) {
+			return $arg['value'];
+		}
+		return array( $arg );
+	}
+
+	/**
+	 * Build page rules from an argument that may be a single value or a list.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array $arg Argument descriptor.
+	 * @return array|null List of rules, or null when any value cannot be resolved.
+	 */
+	private static function rules_from_page_arg( $arg ) {
+		$items = self::expand_arg( $arg );
+		$rules = array();
+
+		foreach ( $items as $item ) {
+			if ( 'number' === $item['type'] ) {
+				$rules[] = self::rule( 'page', (string) $item['value'] );
+				continue;
+			}
+			if ( 'string' === $item['type'] ) {
+				$id = self::resolve_page_ref( $item['value'] );
+				if ( null === $id ) {
+					// One unresolved reference invalidates the whole call: a
+					// partial import would silently change what the user had.
+					return null;
+				}
+				$rules[] = self::rule( 'page', (string) $id );
+				continue;
+			}
+			return null;
+		}
+
+		return $rules ? $rules : null;
+	}
+
+	/**
+	 * Build term rules from an argument that may be a single value or a list.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array  $arg      Argument descriptor.
+	 * @param string $taxonomy Taxonomy the terms belong to.
+	 * @param string $major    Rule major to build.
+	 * @return array|null List of rules, or null when any value cannot be resolved.
+	 */
+	private static function rules_from_term_arg( $arg, $taxonomy, $major ) {
+		$items = self::expand_arg( $arg );
+		$rules = array();
+
+		foreach ( $items as $item ) {
+			if ( 'number' === $item['type'] ) {
+				$rules[] = self::rule( $major, (string) $item['value'] );
+				continue;
+			}
+			if ( 'string' === $item['type'] ) {
+				$id = self::resolve_term_ref( $item['value'], $taxonomy );
+				if ( null === $id ) {
+					return null;
+				}
+				$rules[] = self::rule( $major, (string) $id );
+				continue;
+			}
+			return null;
+		}
+
+		return $rules ? $rules : null;
+	}
+
+	/**
+	 * Build taxonomy rules for one or more terms of a given taxonomy.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param array  $arg Argument descriptor holding the term or terms.
+	 * @param string $tax Taxonomy name, already sanitised.
+	 * @return array|null List of rules, or null when any term cannot be resolved.
+	 */
+	private static function rules_from_taxonomy_terms( $arg, $tax ) {
+		$items = self::expand_arg( $arg );
+		$rules = array();
+
+		foreach ( $items as $item ) {
+			$term_id = null;
+			if ( 'number' === $item['type'] ) {
+				$term_id = (int) $item['value'];
+			} elseif ( 'string' === $item['type'] ) {
+				$term_id = self::resolve_term_ref( $item['value'], $tax );
+			}
+			if ( null === $term_id ) {
+				return null;
+			}
+			$rules[] = self::rule( 'taxonomy', $tax . '_tax_' . $term_id );
+		}
+
+		return $rules ? $rules : null;
+	}
+
+	/**
+	 * Convenience builder for a single-rule list.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $major Rule major.
+	 * @param string $minor Rule minor.
+	 * @return array List holding one rule.
+	 */
+	private static function rules( $major, $minor ) {
+		return array( self::rule( $major, $minor ) );
 	}
 
 	/**

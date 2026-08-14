@@ -225,6 +225,7 @@
 			{ label: L.author, value: 'author' },
 			{ label: L.user, value: 'loggedin' },
 			{ label: L.role, value: 'role' },
+			{ label: L.capability, value: 'capability' },
 			{ label: L.tag, value: 'tag' },
 			{ label: L.date, value: 'date' },
 			{ label: L.page, value: 'page' }

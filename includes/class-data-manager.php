@@ -644,6 +644,7 @@ class AyudaWP_WVC_Data_Manager {
 		delete_option( AYUDAWP_WVC_MIGRATED_OPTION );
 		delete_option( 'ayudawp_wvc_jetpack_notice_dismissed' );
 		delete_option( 'ayudawp_wvc_wl_notice_dismissed' );
+		delete_option( AYUDAWP_WVC_WL_SNIPPETS_OPTION );
 		delete_transient( 'ayudawp_wvc_wl_has_data' );
 	}
 }

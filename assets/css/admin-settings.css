@@ -345,13 +345,141 @@
 }
 
 /* ----------------------------------------------------------------------
+ * Collapsible cards in the Import / Export tab. The heading is the control;
+ * the open state is remembered per browser in localStorage.
+ * -------------------------------------------------------------------- */
+
+.ayudawp-wvc-card-toggle {
+	position: relative;
+	padding-right: 28px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.ayudawp-wvc-card-toggle::after {
+	content: "\f142"; /* dashicons-arrow-up */
+	position: absolute;
+	right: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	font-family: dashicons, sans-serif;
+	font-size: 20px;
+	line-height: 1;
+	color: #787c82;
+}
+
+.ayudawp-wvc-card-toggle.is-collapsed::after {
+	content: "\f140"; /* dashicons-arrow-down */
+}
+
+.ayudawp-wvc-card-toggle:hover::after {
+	color: #2271b1;
+}
+
+.ayudawp-wvc-card-toggle:focus-visible {
+	outline: 2px solid #2271b1;
+	outline-offset: 2px;
+}
+
+/* ----------------------------------------------------------------------
+ * Two-column layout: content on the left, services sidebar on the right.
+ * The sidebar sticks so the services stay visible while scrolling long
+ * content such as the Widget Logic import wizard.
+ * -------------------------------------------------------------------- */
+
+.ayudawp-wvc-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 300px;
+	gap: 24px;
+	align-items: start;
+	margin-top: 20px;
+}
+
+.ayudawp-wvc-layout .ayudawp-wvc-main {
+	min-width: 0;
+}
+
+/* Both columns must start at the same height. The tab wrapper and the cards
+   carry their own top margin, which would otherwise push the content down
+   while the sidebar stays glued to the top of the grid. */
+.ayudawp-wvc-layout .ayudawp-wvc-tab-content {
+	margin-top: 0;
+}
+
+.ayudawp-wvc-layout .ayudawp-wvc-main > *:first-child,
+.ayudawp-wvc-layout .ayudawp-wvc-tab-content > *:first-child,
+.ayudawp-wvc-layout .ayudawp-wvc-sidebar > *:first-child {
+	margin-top: 0;
+}
+
+.ayudawp-wvc-layout .ayudawp-wvc-sidebar {
+	position: sticky;
+	top: 46px;
+}
+
+/* One column on narrow screens; the admin menu already eats a lot of width. */
+@media (max-width: 1100px) {
+	.ayudawp-wvc-layout {
+		grid-template-columns: 1fr;
+	}
+
+	.ayudawp-wvc-layout .ayudawp-wvc-sidebar {
+		position: static;
+	}
+}
+
+/* ----------------------------------------------------------------------
  * AyudaWP promo banner — three-level specificity rules required by the
- * banner contract (see ayudawp-promo-banner-catalog.md).
+ * banner contract (see ayudawp-promo-banner-catalog-servicios.md).
  *
  * The CSS prefix passed to AyudaWP_WVC_Promo_Banner is `ayudawp-wvc`, so
  * the elements rendered carry `.ayudawp-wvc-promo-notice` and
- * `.ayudawp-wvc-promo-column`.
+ * `.ayudawp-wvc-promo-column` (horizontal), or `.ayudawp-wvc-promo-widget`
+ * and `.ayudawp-wvc-promo-box` (sidebar).
  * -------------------------------------------------------------------- */
+
+.ayudawp-wvc-wrap .ayudawp-wvc-promo-widget {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.ayudawp-wvc-wrap .ayudawp-wvc-promo-widget .ayudawp-wvc-promo-box {
+	padding: 16px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.ayudawp-wvc-promo-widget .ayudawp-wvc-promo-box .dashicons {
+	color: #2271b1;
+	font-size: 24px;
+	width: 24px;
+	height: 24px;
+}
+
+.ayudawp-wvc-promo-widget .ayudawp-wvc-promo-box h3 {
+	margin: 8px 0 4px;
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+.ayudawp-wvc-promo-widget .ayudawp-wvc-promo-box p {
+	margin: 0 0 12px;
+	font-size: 13px;
+	color: #50575e;
+}
+
+/* Same three-class specificity the banner contract requires, so these win
+   over the .wp-core-ui .button rules that force a 40px min-height. */
+.ayudawp-wvc-promo-widget .ayudawp-wvc-promo-box .button {
+	white-space: normal;
+	height: auto;
+	min-height: auto;
+	line-height: 1.4;
+	padding: 6px 12px;
+	text-align: center;
+}
 
 .ayudawp-wvc-wrap .ayudawp-wvc-promo-notice {
 	margin-top: 24px;
@@ -359,14 +487,6 @@
 	background: #fff;
 	border: 1px solid #dcdcde;
 	border-radius: 4px;
-}
-
-.ayudawp-wvc-wrap .ayudawp-wvc-promo-notice h4 {
-	margin: 0 0 12px;
-	font-size: 14px;
-	color: #50575e;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
 }
 
 .ayudawp-wvc-wrap .ayudawp-wvc-promo-notice .ayudawp-wvc-promo-columns {
