@@ -89,6 +89,14 @@ class AyudaWP_WVC_Promo_Banner {
 				/* translators: SiteGround affiliate URL. Change this URL in translations to use a localized landing page. */
 				'url'         => __( 'https://stgrnd.co/telladowpbox', 'widget-visibility-control' ),
 			),
+			'plugins'     => array(
+				'icon'        => 'dashicons-admin-plugins',
+				'title'       => __( 'Premium WordPress plugins', 'widget-visibility-control' ),
+				'description' => __( 'Focused plugins for WordPress and WooCommerce, each solving one problem well. No bloated suites, no upsell nags, no telemetry.', 'widget-visibility-control' ),
+				'button'      => __( 'Browse plugins', 'widget-visibility-control' ),
+				/* translators: AyudaWP plugin store URL. Change this URL in translations to use a localized landing page. */
+				'url'         => __( 'https://plugins.ayudawp.com/en/', 'widget-visibility-control' ),
+			),
 		);
 	}
 

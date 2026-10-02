@@ -72,6 +72,8 @@ class AyudaWP_Block_Editor {
 			'tag'                 => __( 'Tag', 'widget-visibility-control' ),
 			'date'                => __( 'Date', 'widget-visibility-control' ),
 			'page'                => __( 'Page', 'widget-visibility-control' ),
+			'url'                 => __( 'URL', 'widget-visibility-control' ),
+			'url_help'            => __( 'Path or full URL. Use * as a wildcard: shop/* matches /shop/ and everything below it.', 'widget-visibility-control' ),
 			'taxonomy'            => __( 'Taxonomy', 'widget-visibility-control' ),
 			'always'              => __( 'Always', 'widget-visibility-control' ),
 			'select_taxonomy'     => _x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ),

@@ -120,7 +120,7 @@ class AyudaWP_WVC_Settings {
 		);
 
 		// Wizard-specific JS only loads when the Import/Export tab is active and there are candidates.
-		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only: picks which tab of the settings page to show.
 		if ( 'import-export' === $tab ) {
 			wp_enqueue_script(
 				'ayudawp-wvc-admin-collapsible',
@@ -169,7 +169,7 @@ class AyudaWP_WVC_Settings {
 			return;
 		}
 
-		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only: picks which tab of the settings page to show.
 		if ( ! in_array( $tab, array( 'overview', 'import-export' ), true ) ) {
 			$tab = 'overview';
 		}
@@ -764,7 +764,7 @@ class AyudaWP_WVC_Settings {
 	 * @return array
 	 */
 	private static function allowed_majors() {
-		return array( 'category', 'loggedin', 'author', 'role', 'capability', 'tag', 'date', 'page', 'taxonomy', 'always' );
+		return array( 'category', 'loggedin', 'author', 'role', 'capability', 'tag', 'date', 'page', 'url', 'taxonomy', 'always' );
 	}
 
 	/**
@@ -802,7 +802,16 @@ class AyudaWP_WVC_Settings {
 					return null;
 				}
 
-				$minor = isset( $rule['minor'] ) ? sanitize_text_field( (string) $rule['minor'] ) : '';
+				if ( 'url' === $major ) {
+					// Same cleaner as the widget form. A URL rule without a
+					// pattern is not a rule, so the entry is refused.
+					$minor = AyudaWP_Widget_Conditions::sanitize_url_pattern( isset( $rule['minor'] ) ? $rule['minor'] : '' );
+					if ( '' === $minor ) {
+						return null;
+					}
+				} else {
+					$minor = isset( $rule['minor'] ) ? sanitize_text_field( (string) $rule['minor'] ) : '';
+				}
 
 				$clean['rules'][] = array(
 					'major'        => $major,
@@ -1294,6 +1303,9 @@ class AyudaWP_WVC_Settings {
 				}
 				/* translators: %s: page ID. */
 				return sprintf( __( 'page #%s', 'widget-visibility-control' ), $minor );
+			case 'url':
+				/* translators: %s: URL pattern set in the rule. */
+				return sprintf( __( 'URL matches "%s"', 'widget-visibility-control' ), $minor );
 			case 'taxonomy':
 				if ( '' === $minor ) {
 					return __( 'any taxonomy', 'widget-visibility-control' );

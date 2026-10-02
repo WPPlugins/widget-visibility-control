@@ -51,7 +51,10 @@
    ========================================================================== */
 
 .widget-conditional .condition {
-	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px;
 	padding: 10px;
 	margin-bottom: 8px;
 	background: #fff;
@@ -60,25 +63,24 @@
 	min-height: 40px;
 }
 
-.widget-conditional .condition::after {
-	content: "";
-	display: table;
-	clear: both;
-}
-
+/* The rule takes the room the controls leave. When even its minimum does not
+   fit next to them (a very narrow panel), the controls drop to their own line. */
 .widget-conditional .condition .selection {
-	margin-right: 60px;
+	flex: 1 1 130px;
+	min-width: 0;
 }
 
 .widget-conditional .condition .selection.alignleft {
 	float: none;
-	margin-left: 0;
+	margin: 0;
 }
 
+/* A long option (a page title, a term name) is cut off instead of stretching the row. */
 .widget-conditional .condition select {
 	width: auto;
 	min-width: 100px;
-	max-width: 150px;
+	max-width: 100%;
+	box-sizing: border-box;
 	vertical-align: middle;
 	margin-bottom: 4px;
 }
@@ -90,6 +92,22 @@
 .widget-conditional .condition select.conditions-rule-minor {
 	display: block;
 	margin-top: 6px;
+}
+
+/* URL rule: a text field in the place of the dropdown, with its hint below. */
+.widget-conditional .condition input.conditions-rule-url {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+	margin: 6px 0 0;
+}
+
+.widget-conditional .conditions-rule-url-help {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+	color: #646970;
 }
 
 .widget-conditional .conditions-rule-has-children {
@@ -114,9 +132,8 @@
    ========================================================================== */
 
 .widget-conditional .condition-control {
-	position: absolute;
-	top: 10px;
-	right: 10px;
+	flex: 0 0 auto;
+	margin-inline-start: auto;
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -208,7 +225,7 @@
 }
 
 .widget-conditional .conditions-match-all {
-	margin-right: 6px;
+	margin-inline-end: 6px;
 }
 
 /* ==========================================================================
@@ -216,7 +233,7 @@
    ========================================================================== */
 
 .wp-core-ui .button.display-options {
-	margin-right: 5px;
+	margin-inline-end: 5px;
 }
 
 .wp-core-ui .button.display-options:hover {
@@ -248,7 +265,7 @@
 
 .wp-customizer .widget-conditional select {
 	min-width: 0;
-	max-width: none;
+	max-width: 100%;
 	height: auto;
 }
 
@@ -295,27 +312,6 @@
 }
 
 /* ==========================================================================
-   Responsive
-   ========================================================================== */
-
-@media screen and (max-width: 782px) {
-	.widget-conditional .condition .selection {
-		margin-right: 0;
-		margin-bottom: 40px;
-	}
-	
-	.widget-conditional .condition-control {
-		position: static;
-		margin-top: 10px;
-		justify-content: flex-end;
-	}
-	
-	.widget-conditional .condition select {
-		max-width: 100%;
-	}
-}
-
-/* ==========================================================================
    Schedule Section
    ========================================================================== */
 
@@ -336,7 +332,7 @@
 	font-weight: 400;
 	color: #757575;
 	font-size: 11px;
-	margin-left: 5px;
+	margin-inline-start: 5px;
 }
 
 .widget-conditional .schedule-action {

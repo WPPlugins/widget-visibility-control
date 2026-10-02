@@ -5,9 +5,9 @@
  * Widget Logic stored visibility conditions as PHP expression strings that
  * were evaluated with eval() (5.x) or against a whitelist (6.x+). This parser
  * never executes PHP. It tokenizes the expression, builds a tiny AST limited
- * to function calls, boolean literals, `!`, `&&` and `||`, and translates
- * recognised patterns into the structured rule format used by
- * AyudaWP_WVC_Data_Manager.
+ * to function calls, boolean literals, `!`, `&&` and `||`, plus the handful of
+ * comparisons people used to test the current URL, and translates recognised
+ * patterns into the structured rule format used by AyudaWP_WVC_Data_Manager.
  *
  * @package ayudawp/widget-visibility-control
  */
@@ -33,6 +33,37 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * @since 1.4.0
 	 */
 	const MAX_LIST_ITEMS = 100;
+
+	/**
+	 * Maximum length of the text a URL check looks for.
+	 *
+	 * @since 1.5.0
+	 */
+	const MAX_URL_NEEDLE_LENGTH = 200;
+
+	/**
+	 * Functions that return the position of a text inside another, or false.
+	 *
+	 * @since 1.5.0
+	 * @var string[]
+	 */
+	private static $position_functions = array( 'strpos', 'stripos', 'strrpos', 'strripos', 'mb_strpos', 'mb_stripos', 'mb_strrpos', 'mb_strripos' );
+
+	/**
+	 * The ones among them that look for the first occurrence.
+	 *
+	 * @since 1.5.0
+	 * @var string[]
+	 */
+	private static $first_position_functions = array( 'strpos', 'stripos', 'mb_strpos', 'mb_stripos' );
+
+	/**
+	 * Functions that return the rest of the text from the match on, or false.
+	 *
+	 * @since 1.5.0
+	 * @var string[]
+	 */
+	private static $substring_functions = array( 'strstr', 'stristr', 'mb_strstr', 'mb_stristr' );
 
 	/**
 	 * Public entry point.
@@ -154,7 +185,8 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * Tokenize an expression. Returns a list of tokens.
 	 *
 	 * Each token is array('type' => string, 'value' => string).
-	 * Token types: IDENT, NUMBER, STRING, AND, OR, NOT, LPAREN, RPAREN, COMMA, TRUE, FALSE.
+	 * Token types: IDENT, NUMBER, STRING, VARIABLE, AND, OR, NOT, CMP, LPAREN,
+	 * RPAREN, LBRACKET, RBRACKET, COMMA, TRUE, FALSE.
 	 *
 	 * @param string $input Normalized expression.
 	 * @return array
@@ -191,10 +223,18 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				continue;
 			}
 
+			// Equality comparisons: ==, ===, != and !==.
+			if ( ( '=' === $ch || '!' === $ch ) && $i + 1 < $len && '=' === $input[ $i + 1 ] ) {
+				$operator = ( $i + 2 < $len && '=' === $input[ $i + 2 ] ) ? $ch . '==' : $ch . '=';
+				$tokens[] = array(
+					'type'  => 'CMP',
+					'value' => $operator,
+				);
+				$i       += strlen( $operator );
+				continue;
+			}
+
 			if ( '!' === $ch ) {
-				if ( $i + 1 < $len && '=' === $input[ $i + 1 ] ) {
-					throw new Exception( esc_html__( 'Comparison operators are not supported.', 'widget-visibility-control' ) );
-				}
 				$tokens[] = array(
 					'type'  => 'NOT',
 					'value' => '!',
@@ -275,6 +315,22 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				);
 				$i        = $j + 1;
 				continue;
+			}
+
+			// Variables. Only the name is kept: the parser decides what it accepts.
+			if ( '$' === $ch ) {
+				$j = $i + 1;
+				while ( $j < $len && ( ctype_alnum( $input[ $j ] ) || '_' === $input[ $j ] ) ) {
+					$j++;
+				}
+				if ( $j > $i + 1 ) {
+					$tokens[] = array(
+						'type'  => 'VARIABLE',
+						'value' => substr( $input, $i + 1, $j - $i - 1 ),
+					);
+					$i        = $j;
+					continue;
+				}
 			}
 
 			// Numbers (positive integers; signed handled by NOT/operators in parser).
@@ -378,7 +434,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * @return array AST node.
 	 */
 	private static function parse_and( $tokens, &$pos ) {
-		$left = self::parse_unary( $tokens, $pos );
+		$left = self::parse_comparison( $tokens, $pos );
 
 		if ( $pos >= count( $tokens ) || 'AND' !== $tokens[ $pos ]['type'] ) {
 			return $left;
@@ -387,13 +443,241 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 		$children = array( $left );
 		while ( $pos < count( $tokens ) && 'AND' === $tokens[ $pos ]['type'] ) {
 			$pos++;
-			$children[] = self::parse_unary( $tokens, $pos );
+			$children[] = self::parse_comparison( $tokens, $pos );
 		}
 
 		return array(
 			'type'     => 'and',
 			'children' => $children,
 		);
+	}
+
+	/**
+	 * Comparison: an operand, optionally compared with another one.
+	 *
+	 * Comparisons are not kept in the tree. The only ones understood are the
+	 * idioms that test the current URL, and those are folded straight into a
+	 * `urltest` leaf (or its negation); anything else is refused.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param array $tokens Token list.
+	 * @param int   $pos    Current position (by reference).
+	 * @return array AST node.
+	 * @throws Exception When the comparison is not a URL check, or a value stands alone.
+	 */
+	private static function parse_comparison( $tokens, &$pos ) {
+		$left = self::parse_operand( $tokens, $pos );
+
+		if ( $pos < count( $tokens ) && 'CMP' === $tokens[ $pos ]['type'] ) {
+			$operator = $tokens[ $pos ]['value'];
+			$pos++;
+			$right = self::parse_operand( $tokens, $pos );
+
+			return self::comparison_to_node( $left, $operator, $right );
+		}
+
+		if ( 'value' === $left['type'] ) {
+			throw new Exception( esc_html__( 'A value on its own is not a condition.', 'widget-visibility-control' ) );
+		}
+
+		return $left;
+	}
+
+	/**
+	 * One side of a comparison: a number, a string, the request URI, or an expression.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param array $tokens Token list.
+	 * @param int   $pos    Current position (by reference).
+	 * @return array AST node, of type `value` for the literal operands.
+	 */
+	private static function parse_operand( $tokens, &$pos ) {
+		if ( $pos < count( $tokens ) ) {
+			$tok = $tokens[ $pos ];
+
+			if ( 'NUMBER' === $tok['type'] ) {
+				$pos++;
+				return array(
+					'type'  => 'value',
+					'kind'  => 'number',
+					'value' => (int) $tok['value'],
+				);
+			}
+
+			if ( 'STRING' === $tok['type'] ) {
+				$pos++;
+				return array(
+					'type'  => 'value',
+					'kind'  => 'string',
+					'value' => $tok['value'],
+				);
+			}
+
+			if ( 'VARIABLE' === $tok['type'] ) {
+				self::parse_request_uri( $tokens, $pos );
+				return array(
+					'type'  => 'value',
+					'kind'  => 'request_uri',
+					'value' => '',
+				);
+			}
+		}
+
+		return self::parse_unary( $tokens, $pos );
+	}
+
+	/**
+	 * Consume `$_SERVER['REQUEST_URI']`, the only variable the parser accepts.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param array $tokens Token list.
+	 * @param int   $pos    Current position (by reference), on the variable token.
+	 * @return void
+	 * @throws Exception For any other variable.
+	 */
+	private static function parse_request_uri( $tokens, &$pos ) {
+		$name = $tokens[ $pos ]['value'];
+
+		if (
+			'_SERVER' === $name
+			&& isset( $tokens[ $pos + 3 ] )
+			&& 'LBRACKET' === $tokens[ $pos + 1 ]['type']
+			&& 'STRING' === $tokens[ $pos + 2 ]['type']
+			&& 'REQUEST_URI' === $tokens[ $pos + 2 ]['value']
+			&& 'RBRACKET' === $tokens[ $pos + 3 ]['type']
+		) {
+			$pos += 4;
+			return;
+		}
+
+		throw new Exception(
+			esc_html(
+				sprintf(
+					/* translators: %s: name of a PHP variable found in the Widget Logic code. */
+					__( 'This rule reads a PHP variable, which cannot be translated automatically: %s', 'widget-visibility-control' ),
+					'$' . $name
+				)
+			)
+		);
+	}
+
+	/**
+	 * Turn a comparison into a URL check, the only kind that is understood.
+	 *
+	 * Covers `strpos( $_SERVER['REQUEST_URI'], 'x' ) !== false` and its
+	 * relatives, `strpos( ... ) === 0` for "starts with", and the request URI
+	 * compared with a string, with the operands in either order.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param array  $left     Left operand node.
+	 * @param string $operator One of ==, ===, != and !==.
+	 * @param array  $right    Right operand node.
+	 * @return array AST node: a `urltest` leaf, or a `not` wrapping one.
+	 * @throws Exception When the comparison is anything else.
+	 */
+	private static function comparison_to_node( $left, $operator, $right ) {
+		// `false !== strpos( ... )` reads the same as `strpos( ... ) !== false`.
+		if ( in_array( $left['type'], array( 'bool', 'value' ), true ) && 'call' === $right['type'] ) {
+			$swap  = $left;
+			$left  = $right;
+			$right = $swap;
+		}
+
+		$strict  = ( 3 === strlen( $operator ) );
+		$differs = ( '!' === $operator[0] );
+		$test    = null;
+		$negate  = false;
+
+		if ( 'call' === $left['type'] ) {
+			$fn     = strtolower( $left['fn'] );
+			$needle = self::url_needle( $left['args'] );
+
+			if ( null !== $needle && 'bool' === $right['type'] && false === $right['value'] ) {
+				if ( in_array( $fn, self::$position_functions, true ) ) {
+					// Loosely compared with false, position 0 counts as "not found",
+					// and a text that starts with a slash can sit exactly there.
+					if ( $strict || '/' !== $needle[0] ) {
+						$test   = self::url_test( 'contains', $needle );
+						$negate = ! $differs;
+					}
+				} elseif ( in_array( $fn, self::$substring_functions, true ) && ( $strict || '0' !== $needle ) ) {
+					$test   = self::url_test( 'contains', $needle );
+					$negate = ! $differs;
+				}
+			} elseif (
+				null !== $needle
+				&& $strict
+				&& 'value' === $right['type'] && 'number' === $right['kind'] && 0 === $right['value']
+				&& in_array( $fn, self::$first_position_functions, true )
+			) {
+				$test   = self::url_test( 'starts', $needle );
+				$negate = $differs;
+			}
+		} elseif ( 'value' === $left['type'] && 'value' === $right['type'] ) {
+			// The request URI and a string, in either order.
+			$kinds = array( $left['kind'], $right['kind'] );
+			sort( $kinds );
+
+			if ( array( 'request_uri', 'string' ) === $kinds ) {
+				$test   = self::url_test( 'equals', 'string' === $left['kind'] ? $left['value'] : $right['value'] );
+				$negate = $differs;
+			}
+		}
+
+		if ( null === $test ) {
+			throw new Exception( esc_html__( 'This comparison cannot be translated automatically. Only checks on the current URL are understood.', 'widget-visibility-control' ) );
+		}
+
+		if ( $negate ) {
+			return array(
+				'type'  => 'not',
+				'child' => $test,
+			);
+		}
+
+		return $test;
+	}
+
+	/**
+	 * Build the leaf node for a URL check.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $mode   One of contains, starts and equals.
+	 * @param string $needle Text the check looks for.
+	 * @return array AST node.
+	 */
+	private static function url_test( $mode, $needle ) {
+		return array(
+			'type'   => 'urltest',
+			'mode'   => $mode,
+			'needle' => (string) $needle,
+		);
+	}
+
+	/**
+	 * Read the text a URL function looks for, when it is called on the request URI.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param array $args Argument descriptors of the call.
+	 * @return string|null The text, or null when the call is not `fn( $_SERVER['REQUEST_URI'], 'text' )`.
+	 */
+	private static function url_needle( $args ) {
+		if (
+			2 === count( $args )
+			&& 'request_uri' === $args[0]['type']
+			&& 'string' === $args[1]['type']
+			&& '' !== $args[1]['value']
+		) {
+			return (string) $args[1]['value'];
+		}
+
+		return null;
 	}
 
 	/**
@@ -533,6 +817,14 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 		if ( 'LBRACKET' === $tok['type'] ) {
 			$pos++;
 			return self::parse_arg_list( $tokens, $pos, 'RBRACKET' );
+		}
+		// The request URI, as the first argument of a URL check.
+		if ( 'VARIABLE' === $tok['type'] ) {
+			self::parse_request_uri( $tokens, $pos );
+			return array(
+				'type'  => 'request_uri',
+				'value' => '',
+			);
 		}
 		if ( 'NUMBER' === $tok['type'] ) {
 			$pos++;
@@ -909,6 +1201,10 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			return null;
 		}
 
+		if ( 'urltest' === $node['type'] ) {
+			return self::rules_from_url_test( $node['mode'], $node['needle'] );
+		}
+
 		if ( 'call' !== $node['type'] ) {
 			return null;
 		}
@@ -936,6 +1232,12 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				__( 'This rule mixes a negated condition with positive ones, which cannot be stored yet. Negated: !%s', 'widget-visibility-control' ),
 				$node['child']['fn'] . '()'
 			);
+		}
+		if ( 'urltest' === $node['type'] ) {
+			return __( 'This URL check cannot be translated automatically.', 'widget-visibility-control' );
+		}
+		if ( 'not' === $node['type'] && isset( $node['child']['type'] ) && 'urltest' === $node['child']['type'] ) {
+			return __( 'This rule mixes a negated URL check with positive conditions, which cannot be stored yet.', 'widget-visibility-control' );
 		}
 		return __( 'The shape of this expression cannot be translated automatically.', 'widget-visibility-control' );
 	}
@@ -1258,6 +1560,43 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				}
 				return null;
 
+			// --- Current URL ---------------------------------------------------
+			case 'str_contains':
+				$needle = self::url_needle( $args );
+				return ( null === $needle ) ? null : self::rules_from_url_test( 'contains', $needle );
+
+			case 'str_starts_with':
+				$needle = self::url_needle( $args );
+				return ( null === $needle ) ? null : self::rules_from_url_test( 'starts', $needle );
+
+			case 'strpos':
+			case 'stripos':
+			case 'strrpos':
+			case 'strripos':
+			case 'mb_strpos':
+			case 'mb_stripos':
+			case 'mb_strrpos':
+			case 'mb_strripos':
+				// Used as a condition on its own, the position counts as true from
+				// 1 onwards. The request URI starts with a slash, so that is the
+				// same as "contains" unless the text looked for starts with one too.
+				$needle = self::url_needle( $args );
+				if ( null === $needle || '/' === $needle[0] ) {
+					return null;
+				}
+				return self::rules_from_url_test( 'contains', $needle );
+
+			case 'strstr':
+			case 'stristr':
+			case 'mb_strstr':
+			case 'mb_stristr':
+				// The text from the match on is true unless it is exactly "0".
+				$needle = self::url_needle( $args );
+				if ( null === $needle || '0' === $needle ) {
+					return null;
+				}
+				return self::rules_from_url_test( 'contains', $needle );
+
 			case 'has_term':
 				// Note the argument order is the reverse of is_tax(): term first.
 				if ( 2 === count( $args ) && 'string' === $args[1]['type'] ) {
@@ -1271,6 +1610,95 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Build the URL rule equivalent to a check on the request URI.
+	 *
+	 * The query string is treated as the PHP did: "contains" and "starts with"
+	 * look at the whole address, and "is" asks for no query string at all. What
+	 * differs is that the stored pattern is compared without regard to case,
+	 * with the address decoded and always closed by a slash, so it also matches
+	 * /Shop/ or /shop where the PHP only matched /shop/. In a negated check
+	 * that means the widget is hidden on those variants too.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $mode   One of contains, starts and equals.
+	 * @param string $needle Text the check looks for.
+	 * @return array|null List holding one rule, or null when the check cannot be stored faithfully.
+	 */
+	private static function rules_from_url_test( $mode, $needle ) {
+		$needle = (string) $needle;
+
+		// An asterisk, plain or encoded, would turn into a wildcard; a fragment
+		// never reaches the server; and a dollar sign is most likely a variable
+		// inside a double-quoted string, which PHP would have filled in.
+		if (
+			'' === $needle
+			|| strlen( $needle ) > self::MAX_URL_NEEDLE_LENGTH
+			|| 1 === preg_match( '/[*#$\x00-\x1F\x7F]|%2a/i', $needle )
+		) {
+			return null;
+		}
+
+		// `shop?orderby` only matched addresses without a slash before the query
+		// string. Patterns are compared with that slash always in place.
+		$query_at = strpos( $needle, '?' );
+		if ( false !== $query_at && $query_at > 0 && '/' !== $needle[ $query_at - 1 ] ) {
+			return null;
+		}
+
+		// "Starts with" and "is" only make sense for a text that opens like a path.
+		if ( 'contains' !== $mode && '/' !== $needle[0] ) {
+			return null;
+		}
+
+		// On a site installed in a subdirectory the request URI carries that
+		// directory, and URL patterns are written relative to the site home.
+		$home = AyudaWP_Widget_Conditions::get_home_path();
+		if ( '' !== $home ) {
+			$home = '/' . $home;
+
+			if ( 'contains' === $mode ) {
+				// Found inside the directory itself it would always be true, and
+				// straddling its end it has no equivalent.
+				if ( false !== strpos( $home . '/', $needle ) ) {
+					return null;
+				}
+				$longest = min( strlen( $home ) + 1, strlen( $needle ) - 1 );
+				for ( $length = 2; $length <= $longest; $length++ ) {
+					if ( substr( $home . '/', -$length ) === substr( $needle, 0, $length ) ) {
+						return null;
+					}
+				}
+			} elseif ( 0 === strpos( $needle, $home . '/' ) ) {
+				$needle = substr( $needle, strlen( $home ) );
+			} elseif ( 'equals' === $mode && $needle === $home ) {
+				$needle = '/';
+			} else {
+				return null;
+			}
+		}
+
+		if ( 'contains' === $mode ) {
+			$pattern = '*' . $needle . '*';
+		} elseif ( 'starts' === $mode ) {
+			$pattern = $needle . '*';
+		} elseif ( false === $query_at ) {
+			// Compared as a whole, the request URI had no query string: a pattern
+			// that ends in `?` asks for exactly that.
+			$pattern = $needle . '?';
+		} else {
+			$pattern = $needle;
+		}
+
+		// If cleaning the pattern changes it, the rule would not mean the same.
+		if ( AyudaWP_Widget_Conditions::sanitize_url_pattern( $pattern ) !== $pattern ) {
+			return null;
+		}
+
+		return self::rules( 'url', $pattern );
 	}
 
 	/**

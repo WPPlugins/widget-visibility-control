@@ -28,6 +28,7 @@
 	var useMemo = wp.element.useMemo;
 	var InspectorControls = wp.blockEditor.InspectorControls;
 	var SelectControl = wp.components.SelectControl;
+	var TextControl = wp.components.TextControl;
 	var Button = wp.components.Button;
 	var ToggleControl = wp.components.ToggleControl;
 	var BaseControl = wp.components.BaseControl;
@@ -228,7 +229,8 @@
 			{ label: L.capability, value: 'capability' },
 			{ label: L.tag, value: 'tag' },
 			{ label: L.date, value: 'date' },
-			{ label: L.page, value: 'page' }
+			{ label: L.page, value: 'page' },
+			{ label: L.url, value: 'url' }
 		];
 
 		if ( ayudawp_wvc_conditions_data.taxonomy && ayudawp_wvc_conditions_data.taxonomy.length > 1 ) {
@@ -239,6 +241,7 @@
 
 		// Taxonomy cascading logic.
 		var isTaxonomy = rule.major === 'taxonomy';
+		var isUrl = rule.major === 'url';
 		var selectedTaxonomy = isTaxonomy ? getTaxonomyFromMinor( rule.minor ) : '';
 		var minorOptions = [];
 
@@ -279,7 +282,7 @@
 					} )
 				)
 			),
-			rule.major && 'always' !== rule.major && el( 'div', { className: 'wvc-rule-minor' },
+			rule.major && 'always' !== rule.major && ! isUrl && el( 'div', { className: 'wvc-rule-minor' },
 				el( 'span', { className: 'wvc-is' }, L.is ),
 				el( 'div', { className: 'wvc-select' },
 					el( SelectControl, {
@@ -292,6 +295,24 @@
 					} )
 				)
 			),
+			// The URL rule takes free text instead of a choice from a list.
+			isUrl && el( 'div', { className: 'wvc-rule-minor' },
+				el( 'span', { className: 'wvc-is' }, L.is ),
+				el( 'div', { className: 'wvc-select wvc-rule-url' },
+					el( TextControl, {
+						label: L.url,
+						hideLabelFromVision: true,
+						value: rule.minor || '',
+						placeholder: 'shop/*',
+						dir: 'ltr',
+						autoComplete: 'off',
+						spellCheck: false,
+						onChange: setMinor,
+						__nextHasNoMarginBottom: true
+					} )
+				)
+			),
+			isUrl && el( 'p', { className: 'wvc-rule-url-help' }, L.url_help ),
 			// Include children checkbox.
 			showHasChildren && el( 'div', { className: 'wvc-rule-has-children' },
 				el( 'label', null,

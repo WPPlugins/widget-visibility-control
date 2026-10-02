@@ -25,6 +25,19 @@ class AyudaWP_Widget_Conditions {
 	public static $passed_template_redirect = false;
 
 	/**
+	 * Key that carries a widget's rules inside its instance while they are
+	 * being edited in the Customizer.
+	 *
+	 * The Customizer only lets a widget update write the widget's own option,
+	 * and nothing reaches the database until the changes are published. Rules
+	 * therefore travel with the instance, under this key, and are moved to the
+	 * plugin's own option on publish. See absorb_pending_conditions().
+	 *
+	 * @since 1.5.0
+	 */
+	const PENDING_KEY = 'ayudawp_wvc_conditions';
+
+	/**
 	 * Initialize the widget conditions.
 	 *
 	 * @since 1.0.0
@@ -32,6 +45,24 @@ class AyudaWP_Widget_Conditions {
 	 */
 	public static function init() {
 		global $pagenow;
+
+		// Rules edited in the Customizer are stored when its changes are published,
+		// whatever request does the publishing (the Customizer itself, or a
+		// scheduled set of changes going live later).
+		add_action( 'customize_save_after', array( __CLASS__, 'absorb_pending_conditions' ) );
+
+		// Front-end filtering is registered before anything else, and depends on
+		// nothing but is_admin(): no value a visitor can send may switch it off.
+		// Up to 1.4.0 it was registered at the end of this method, below early
+		// returns that look at $_GET, $_POST and the request URI, so a request
+		// carrying any of those showed every widget whatever its rules said.
+		if ( ! is_admin() ) {
+			add_filter( 'widget_display_callback', array( __CLASS__, 'filter_widget' ), 10, 3 );
+			add_filter( 'sidebars_widgets', array( __CLASS__, 'sidebars_widgets' ) );
+			add_action( 'template_redirect', array( __CLASS__, 'template_redirect' ) );
+		}
+
+		// Everything below only decides which editing hooks to add.
 
 		// Check if Jetpack Widget Visibility is active - if so, skip admin UI to avoid conflict.
 		// We still process frontend filtering for rules stored in our format.
@@ -46,13 +77,13 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		// Skip legacy widget preview in block editor.
-		if ( isset( $_GET['legacy-widget-preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['legacy-widget-preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- presence check only: nothing is read from it or saved.
 			return;
 		}
 
 		// Check if this is a relevant widget action.
-		if ( isset( $_POST['action'] ) && ! isset( $_POST['customize_changeset_uuid'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			$action = sanitize_text_field( wp_unslash( $_POST['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( isset( $_POST['action'] ) && ! isset( $_POST['customize_changeset_uuid'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- presence check that only decides which hooks to add.
+			$action = sanitize_text_field( wp_unslash( $_POST['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- only compared with literals to decide which hooks to add; core checks the nonce of the save itself in wp_ajax_save_widget(), wp-admin/includes/ajax-actions.php:2398 (WordPress 7.1).
 			if ( ! in_array( $action, array( 'save-widget', 'update-widget' ), true ) ) {
 				return;
 			}
@@ -72,8 +103,12 @@ class AyudaWP_Widget_Conditions {
 			$is_customizer            = 'customize.php' === $pagenow || is_customize_preview();
 			$using_classic_experience = ! wp_use_widgets_block_editor();
 
-			// Classic AJAX save from Customizer.
-			$is_ajax_save = 'admin-ajax.php' === $pagenow && isset( $_POST['action'] ) && 'save-widget' === sanitize_text_field( wp_unslash( $_POST['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			// Classic AJAX saves: `save-widget` comes from the classic widgets screen
+			// and `update-widget` from the Customizer. The Customizer cannot be told
+			// apart here with is_customize_preview(): it only turns true on
+			// `setup_theme`, and this runs earlier, on `plugins_loaded`.
+			$ajax_action  = ( 'admin-ajax.php' === $pagenow && isset( $_POST['action'] ) ) ? sanitize_text_field( wp_unslash( $_POST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- only compared with literals to decide which hooks to add; core checks the nonce in wp_ajax_save_widget() and in WP_Customize_Widgets::wp_ajax_update_widget(), wp-includes/class-wp-customize-widgets.php:1709 (WordPress 7.1).
+			$is_ajax_save = in_array( $ajax_action, array( 'save-widget', 'update-widget' ), true );
 
 			// Customizer ALWAYS uses classic interface (fix for block editor active).
 			if ( $is_customizer || $is_ajax_save ) {
@@ -114,14 +149,6 @@ class AyudaWP_Widget_Conditions {
 			add_action( 'admin_enqueue_scripts', array( __CLASS__, 'admin_enqueue_scripts' ) );
 			add_action( 'sidebar_admin_setup', array( __CLASS__, 'widget_admin_setup' ) );
 		}
-
-		// Frontend filtering - always active to process our stored rules.
-		if ( ! is_admin() && ! in_array( $pagenow, array( 'wp-login.php', 'wp-register.php' ), true ) ) {
-			// FIX: Added 10, 3 to receive all 3 parameters ($instance, $widget, $args).
-			add_filter( 'widget_display_callback', array( __CLASS__, 'filter_widget' ), 10, 3 );
-			add_filter( 'sidebars_widgets', array( __CLASS__, 'sidebars_widgets' ) );
-			add_action( 'template_redirect', array( __CLASS__, 'template_redirect' ) );
-		}
 	}
 
 	/**
@@ -161,12 +188,11 @@ class AyudaWP_Widget_Conditions {
 			array( 'dashicons' ),
 			AYUDAWP_WVC_VERSION
 		);
-		wp_style_add_data( 'ayudawp-widget-conditions', 'rtl', 'replace' );
 
 		wp_enqueue_script(
 			'ayudawp-widget-conditions',
 			AYUDAWP_WVC_PLUGIN_URL . 'assets/js/widget-conditions.js',
-			array( 'jquery', 'jquery-ui-core' ),
+			array( 'jquery' ),
 			AYUDAWP_WVC_VERSION,
 			true
 		);
@@ -199,12 +225,11 @@ class AyudaWP_Widget_Conditions {
 			array( 'widgets', 'dashicons' ),
 			AYUDAWP_WVC_VERSION
 		);
-		wp_style_add_data( 'ayudawp-widget-conditions', 'rtl', 'replace' );
 
 		wp_enqueue_script(
 			'ayudawp-widget-conditions',
 			AYUDAWP_WVC_PLUGIN_URL . 'assets/js/widget-conditions.js',
-			array( 'jquery', 'jquery-ui-core' ),
+			array( 'jquery' ),
 			AYUDAWP_WVC_VERSION,
 			true
 		);
@@ -522,9 +547,12 @@ class AyudaWP_Widget_Conditions {
 		// Get widget ID (e.g., 'categories-2').
 		$widget_id = $widget->id;
 
-		// Try to get conditions from our storage first.
-		$conditions = null;
-		if ( class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+		// Rules changed in the Customizer and not published yet come first: they
+		// are what the user is editing.
+		$conditions = self::get_pending_conditions( $instance );
+
+		// Then our own storage.
+		if ( null === $conditions && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 		}
 
@@ -555,8 +583,8 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		$visible_value = '0';
-		if ( isset( $_POST['widget-conditions-visible'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			$visible_value = sanitize_text_field( wp_unslash( $_POST['widget-conditions-visible'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( isset( $_POST['widget-conditions-visible'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state (was the panel open), only echoed back escaped; this form is rendered inside the widget save that core has already verified.
+			$visible_value = sanitize_text_field( wp_unslash( $_POST['widget-conditions-visible'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state, see the line above.
 		}
 
 		$hide_class        = ( empty( $visible_value ) || '0' === $visible_value ) ? 'widget-conditional-hide' : '';
@@ -567,7 +595,7 @@ class AyudaWP_Widget_Conditions {
 			<input type="hidden" name="widget-conditions-visible" value="<?php echo esc_attr( $visible_value ); ?>" />
 			<input type="hidden" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[widget_id]' ) ); ?>" value="<?php echo esc_attr( $widget_id ); ?>" />
 			
-			<?php if ( ! isset( $_POST['widget-conditions-visible'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Missing ?>
+			<?php if ( ! isset( $_POST['widget-conditions-visible'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state: decides whether to print the Visibility button. ?>
 				<a href="#" class="button display-options"><?php esc_html_e( 'Visibility', 'widget-visibility-control' ); ?></a>
 			<?php endif; ?>
 			
@@ -610,6 +638,14 @@ class AyudaWP_Widget_Conditions {
 								'has_children' => '',
 							)
 						);
+
+						// Every rule posts exactly one value, whatever its type: the
+						// list, the URL field or an empty placeholder. Rule types and
+						// values are paired by position, so a row that posted nothing
+						// would shift the values of the rows below it.
+						$is_url_rule  = ( 'url' === $rule['major'] );
+						$has_no_value = ( '' === $rule['major'] || 'always' === $rule['major'] );
+						$minor_name   = $widget->get_field_name( 'conditions[rules_minor][]' );
 						?>
 						<div class="condition" data-rule-major="<?php echo esc_attr( $rule['major'] ); ?>" data-rule-minor="<?php echo esc_attr( $rule['minor'] ); ?>" data-rule-has-children="<?php echo esc_attr( $rule['has_children'] ); ?>">
 							<div class="selection alignleft">
@@ -623,6 +659,7 @@ class AyudaWP_Widget_Conditions {
 									<option value="tag" <?php selected( 'tag', $rule['major'] ); ?>><?php esc_html_e( 'Tag', 'widget-visibility-control' ); ?></option>
 									<option value="date" <?php selected( 'date', $rule['major'] ); ?>><?php esc_html_e( 'Date', 'widget-visibility-control' ); ?></option>
 									<option value="page" <?php selected( 'page', $rule['major'] ); ?>><?php esc_html_e( 'Page', 'widget-visibility-control' ); ?></option>
+									<option value="url" <?php selected( 'url', $rule['major'] ); ?>><?php esc_html_e( 'URL', 'widget-visibility-control' ); ?></option>
 									<?php if ( get_taxonomies( array( '_builtin' => false ) ) ) : ?>
 										<option value="taxonomy" <?php selected( 'taxonomy', $rule['major'] ); ?>><?php esc_html_e( 'Taxonomy', 'widget-visibility-control' ); ?></option>
 									<?php endif; ?>
@@ -635,9 +672,14 @@ class AyudaWP_Widget_Conditions {
 									<option value=""><?php echo esc_html_x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ); ?></option>
 								</select>
 
-								<select class="conditions-rule-minor" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[rules_minor][]' ) ); ?>" <?php disabled( empty( $rule['major'] ) ); ?>>
-									<option value="<?php echo esc_attr( $rule['minor'] ); ?>" selected="selected"></option>
+								<select class="conditions-rule-minor" name="<?php echo esc_attr( $minor_name ); ?>" <?php disabled( $has_no_value || $is_url_rule ); ?><?php echo $is_url_rule ? ' style="display: none;"' : ''; ?>>
+									<option value="<?php echo esc_attr( $is_url_rule ? '' : $rule['minor'] ); ?>" selected="selected"></option>
 								</select>
+
+								<input type="text" class="conditions-rule-url" name="<?php echo esc_attr( $minor_name ); ?>" value="<?php echo esc_attr( $is_url_rule ? $rule['minor'] : '' ); ?>" placeholder="shop/*" aria-label="<?php esc_attr_e( 'URL or path', 'widget-visibility-control' ); ?>" dir="ltr" autocomplete="off" spellcheck="false" <?php disabled( ! $is_url_rule ); ?><?php echo $is_url_rule ? '' : ' style="display: none;"'; ?> />
+								<span class="conditions-rule-url-help description"<?php echo $is_url_rule ? '' : ' style="display: none;"'; ?>><?php esc_html_e( 'Path or full URL. Use * as a wildcard: shop/* matches /shop/ and everything below it.', 'widget-visibility-control' ); ?></span>
+
+								<input type="hidden" class="conditions-rule-empty" name="<?php echo esc_attr( $minor_name ); ?>" value="" <?php disabled( ! $has_no_value ); ?> />
 
 								<span class="conditions-rule-has-children"<?php echo empty( $rule['has_children'] ) ? ' style="display: none;"' : ''; ?>>
 									<label>
@@ -854,7 +896,23 @@ class AyudaWP_Widget_Conditions {
 					continue;
 				}
 
-				$minor_rule = isset( $new_instance['conditions']['rules_minor'][ $index ] ) ? sanitize_text_field( $new_instance['conditions']['rules_minor'][ $index ] ) : '';
+				$minor_raw = isset( $new_instance['conditions']['rules_minor'][ $index ] ) ? $new_instance['conditions']['rules_minor'][ $index ] : '';
+
+				if ( 'url' === $major_rule ) {
+					// A URL pattern has its own cleaner: sanitize_text_field() deletes
+					// the percent-encoded octets of an address pasted from the browser.
+					$minor_rule = self::sanitize_url_pattern( $minor_raw );
+
+					// A URL rule without a pattern says nothing, so it is not stored.
+					// In the Customizer it is kept while it is being typed: every
+					// keystroke goes through here, and dropping the rule would make
+					// the form come back without it. It is dropped on publish.
+					if ( '' === $minor_rule && ! is_customize_preview() ) {
+						continue;
+					}
+				} else {
+					$minor_rule = sanitize_text_field( $minor_raw );
+				}
 
 				$conditions['rules'][] = array(
 					'major'        => $major_rule,
@@ -870,6 +928,53 @@ class AyudaWP_Widget_Conditions {
 		// Determine what we have.
 		$has_rules    = ! empty( $conditions['rules'] );
 		$has_schedule = ! empty( $conditions['schedule']['action'] );
+
+		// In the Customizer nothing is saved until the changes are published, and
+		// a widget update may only write the widget's own option: core answers
+		// `widget_setting_too_many_options` otherwise
+		// (wp-includes/class-wp-customize-widgets.php:1647). The rules stay in the
+		// instance and absorb_pending_conditions() stores them on publish.
+		if ( is_customize_preview() ) {
+			// A widget cancels its own update by returning false, and that stands:
+			// writing a key into it would turn it into an instance with nothing
+			// but the rules, and core would save that.
+			if ( ! is_array( $instance ) ) {
+				return $instance;
+			}
+
+			// No form came with this update. The Customizer also redraws a widget
+			// from the value of its setting alone (`sanitized_widget_setting`,
+			// wp-includes/class-wp-customize-widgets.php:1601), and then the
+			// instance itself arrives where the fields would be. "No fields" is
+			// not "no rules": the rules that value carried stay as they were.
+			if ( '' === $widget_id ) {
+				$carried = self::get_pending_conditions( $new_instance );
+
+				if ( null === $carried ) {
+					unset( $instance[ self::PENDING_KEY ] );
+				} else {
+					$instance[ self::PENDING_KEY ] = $carried;
+				}
+
+				return $instance;
+			}
+
+			unset( $instance['conditions'] );
+
+			$has_stored  = class_exists( 'AyudaWP_WVC_Data_Manager' ) && null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
+			$had_pending = is_array( $old_instance ) && array_key_exists( self::PENDING_KEY, $old_instance );
+
+			if ( $has_rules || $has_schedule ) {
+				$instance[ self::PENDING_KEY ] = $conditions;
+			} elseif ( $has_stored || $had_pending ) {
+				// An empty set is kept on purpose: it is what says "remove the rules".
+				$instance[ self::PENDING_KEY ] = array();
+			} else {
+				unset( $instance[ self::PENDING_KEY ] );
+			}
+
+			return $instance;
+		}
 
 		// Save to our data manager.
 		if ( ! empty( $widget_id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
@@ -888,7 +993,7 @@ class AyudaWP_Widget_Conditions {
 		// a copy inside the instance creates a false positive in the Jetpack data
 		// detector and a divergent source of truth.
 		$had_legacy_conditions = isset( $old_instance['conditions'] );
-		unset( $instance['conditions'] );
+		unset( $instance['conditions'], $instance[ self::PENDING_KEY ] );
 
 		// Fire actions for extensions based on the actual save outcome.
 		if ( $has_rules || $has_schedule ) {
@@ -972,6 +1077,152 @@ class AyudaWP_Widget_Conditions {
 	}
 
 	/**
+	 * Read the rules a widget instance carries from the Customizer, if any.
+	 *
+	 * @since 1.5.0
+	 * @param mixed $instance Widget instance.
+	 * @return array|null The rules (an empty array means "no rules"), or null when the instance carries none.
+	 */
+	private static function get_pending_conditions( $instance ) {
+		if ( ! is_array( $instance ) || ! array_key_exists( self::PENDING_KEY, $instance ) ) {
+			return null;
+		}
+
+		return is_array( $instance[ self::PENDING_KEY ] ) ? $instance[ self::PENDING_KEY ] : array();
+	}
+
+	/**
+	 * Rebuild the rules an instance carried from the Customizer before storing them.
+	 *
+	 * They normally come from widget_update(), already clean. But the Customizer
+	 * also accepts a whole instance as sent by the browser (`raw_instance`, in
+	 * WP_Customize_Widgets::sanitize_widget_instance()), and that one never went
+	 * through the form. So nothing is copied: every key is built again, and what
+	 * is not a usable rule is left out, unfinished URL rules included.
+	 *
+	 * @since 1.5.0
+	 * @param array $conditions Rules as found in the instance.
+	 * @return array Clean rules, in the shape widget_update() stores.
+	 */
+	private static function clean_pending_conditions( $conditions ) {
+		$clean = array(
+			'action'    => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
+			'match_all' => ( isset( $conditions['match_all'] ) && '1' === $conditions['match_all'] ) ? '1' : '0',
+			'rules'     => array(),
+		);
+
+		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
+			foreach ( $conditions['rules'] as $rule ) {
+				$rule = self::normalize_rule( $rule );
+				if ( null === $rule ) {
+					continue;
+				}
+
+				$major = sanitize_key( $rule['major'] );
+				$minor = ( 'url' === $major ) ? self::sanitize_url_pattern( $rule['minor'] ) : sanitize_text_field( $rule['minor'] );
+
+				if ( '' === $major || ( 'url' === $major && '' === $minor ) ) {
+					continue;
+				}
+
+				$clean['rules'][] = array(
+					'major'        => $major,
+					'minor'        => $minor,
+					'has_children' => ! empty( $rule['has_children'] ),
+				);
+			}
+		}
+
+		// Same shape process_schedule_data() gives when nothing is scheduled.
+		$clean['schedule'] = array(
+			'enabled'     => false,
+			'action'      => '',
+			'from'        => '',
+			'to'          => '',
+			'no_end_date' => false,
+		);
+
+		if ( isset( $conditions['schedule'] ) && is_array( $conditions['schedule'] ) ) {
+			$schedule = $conditions['schedule'];
+			$action   = ( isset( $schedule['action'] ) && is_string( $schedule['action'] ) ) ? $schedule['action'] : '';
+
+			if ( in_array( $action, array( 'show', 'hide' ), true ) ) {
+				$clean['schedule'] = array(
+					'enabled'     => true,
+					'action'      => $action,
+					'from'        => ( isset( $schedule['from'] ) && is_string( $schedule['from'] ) ) ? sanitize_text_field( $schedule['from'] ) : '',
+					'to'          => ( isset( $schedule['to'] ) && is_string( $schedule['to'] ) ) ? sanitize_text_field( $schedule['to'] ) : '',
+					'no_end_date' => ! empty( $schedule['no_end_date'] ),
+				);
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Store the rules edited in the Customizer once its changes are published.
+	 *
+	 * By then every widget instance has been written to the database with its
+	 * rules inside. They are moved to the plugin's own option, which is the one
+	 * source of truth, and taken out of the instance.
+	 *
+	 * @since 1.5.0
+	 * @return void
+	 */
+	public static function absorb_pending_conditions() {
+		global $wp_widget_factory;
+
+		if ( empty( $wp_widget_factory->widgets ) || ! class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			return;
+		}
+
+		$seen = array();
+
+		foreach ( $wp_widget_factory->widgets as $widget ) {
+			if ( empty( $widget->id_base ) || empty( $widget->option_name ) || isset( $seen[ $widget->option_name ] ) ) {
+				continue;
+			}
+			$seen[ $widget->option_name ] = true;
+
+			$instances = get_option( $widget->option_name );
+			if ( ! is_array( $instances ) ) {
+				continue;
+			}
+
+			$changed = false;
+
+			foreach ( $instances as $number => $instance ) {
+				$conditions = is_numeric( $number ) ? self::get_pending_conditions( $instance ) : null;
+				if ( null === $conditions ) {
+					continue;
+				}
+
+				$widget_id = $widget->id_base . '-' . $number;
+
+				// Rebuilt key by key: what was left unfinished in the Customizer,
+				// or did not come from the form at all, is not stored.
+				$conditions = self::clean_pending_conditions( $conditions );
+
+				if ( ! empty( $conditions['rules'] ) || ! empty( $conditions['schedule']['action'] ) ) {
+					AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions );
+					do_action( 'ayudawp_wvc_conditions_save', $widget_id, $conditions );
+				} elseif ( null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id ) ) {
+					AyudaWP_WVC_Data_Manager::delete_conditions( $widget_id );
+					do_action( 'ayudawp_wvc_conditions_delete', $widget_id );
+				}
+
+				unset( $instances[ $number ][ self::PENDING_KEY ] );
+				$changed = true;
+			}
+
+			if ( $changed ) {
+				update_option( $widget->option_name, $instances );
+			}
+		}
+	}
+
+	/**
 	 * Filter widgets in sidebars.
 	 *
 	 * @since 1.0.0
@@ -980,6 +1231,19 @@ class AyudaWP_Widget_Conditions {
 	 */
 	public static function sidebars_widgets( $widget_areas ) {
 		if ( ! is_array( $widget_areas ) ) {
+			return $widget_areas;
+		}
+
+		// Rules describe a front-end page, and there is no page to compare with
+		// until the main query is ready (the `wp` action). REST requests, WP-CLI
+		// and cron never get there. Filtering this list for them hid widgets from
+		// whoever was reading it, and core writes back what it reads: saving one
+		// widget area from the block-based widgets screen dropped the widgets
+		// whose rules were not met from every other area. See
+		// WP_REST_Sidebars_Controller::update_item() and
+		// wp_assign_widget_to_sidebar(). Whether a widget is printed is still
+		// decided by filter_widget(), which runs everywhere.
+		if ( ! did_action( 'wp' ) ) {
 			return $widget_areas;
 		}
 
@@ -997,17 +1261,26 @@ class AyudaWP_Widget_Conditions {
 					continue;
 				}
 
-				// Check our data manager first.
-				$conditions = null;
-				if ( class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+				$id_base       = $matches[1];
+				$widget_number = (int) $matches[2];
+				$conditions    = null;
+
+				// In the Customizer preview, rules not published yet win.
+				if ( is_customize_preview() ) {
+					$settings = get_option( 'widget_' . $id_base );
+					if ( is_array( $settings ) && isset( $settings[ $widget_number ] ) ) {
+						$conditions = self::get_pending_conditions( $settings[ $widget_number ] );
+					}
+				}
+
+				// Then our data manager.
+				if ( null === $conditions && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 					$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 				}
 
 				// Fall back to legacy widget instance if no conditions in our storage.
 				if ( null === $conditions ) {
-					$id_base       = $matches[1];
-					$widget_number = (int) $matches[2];
-					$settings      = get_option( 'widget_' . $id_base );
+					$settings = get_option( 'widget_' . $id_base );
 
 					if ( isset( $settings[ $widget_number ]['conditions'] ) ) {
 						$conditions = $settings[ $widget_number ]['conditions'];
@@ -1054,6 +1327,12 @@ class AyudaWP_Widget_Conditions {
 			}
 		}
 
+		// Rules changed in the Customizer and not published yet travel inside the
+		// instance, and win over the stored ones: that is the preview.
+		if ( null === $conditions ) {
+			$conditions = self::get_pending_conditions( $instance );
+		}
+
 		// Try to get widget ID and check our storage (for classic widgets).
 		if ( null === $conditions && $widget && isset( $widget->id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget->id );
@@ -1095,7 +1374,21 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		// If no visibility rules, only schedule matters (which already passed).
-		if ( empty( $conditions['rules'] ) ) {
+		if ( empty( $conditions['rules'] ) || ! is_array( $conditions['rules'] ) ) {
+			return true;
+		}
+
+		// Rules can come from block markup, which nothing validated on the way
+		// in. Whatever is not a usable rule is left out, as if it was not there.
+		$rules = array();
+		foreach ( $conditions['rules'] as $rule ) {
+			$rule = self::normalize_rule( $rule );
+			if ( null !== $rule ) {
+				$rules[] = $rule;
+			}
+		}
+
+		if ( empty( $rules ) ) {
 			return true;
 		}
 
@@ -1104,7 +1397,7 @@ class AyudaWP_Widget_Conditions {
 
 		$condition_result = false;
 
-		foreach ( $conditions['rules'] as $rule ) {
+		foreach ( $rules as $rule ) {
 			$condition_key = md5( wp_json_encode( $rule ) );
 
 			if ( isset( $condition_result_cache[ $condition_key ] ) ) {
@@ -1124,14 +1417,44 @@ class AyudaWP_Widget_Conditions {
 			}
 		}
 
+		$action = isset( $conditions['action'] ) ? $conditions['action'] : '';
+
 		if (
-			( 'show' === $conditions['action'] && ! $condition_result ) ||
-			( 'hide' === $conditions['action'] && $condition_result )
+			( 'show' === $action && ! $condition_result ) ||
+			( 'hide' === $action && $condition_result )
 		) {
 			return false;
 		}
 
 		return true;
+	}
+
+	/**
+	 * Check the shape of a stored rule before it is evaluated.
+	 *
+	 * @since 1.5.0
+	 * @param mixed $rule Rule as stored.
+	 * @return array|null The rule with a string value, or null when it cannot be used.
+	 */
+	private static function normalize_rule( $rule ) {
+		if ( ! is_array( $rule ) || ! isset( $rule['major'] ) || ! is_string( $rule['major'] ) ) {
+			return null;
+		}
+
+		$minor = isset( $rule['minor'] ) ? $rule['minor'] : '';
+		if ( ! is_scalar( $minor ) ) {
+			return null;
+		}
+
+		$rule['minor'] = (string) $minor;
+
+		// A URL rule whose pattern is still empty is unfinished, not a rule that
+		// never matches: left in, it would hide a widget set to "show if".
+		if ( 'url' === $rule['major'] && '' === trim( $rule['minor'] ) ) {
+			return null;
+		}
+
+		return $rule;
 	}
 
 	/**
@@ -1148,10 +1471,15 @@ class AyudaWP_Widget_Conditions {
 			return true;
 		}
 
-		$schedule    = $conditions['schedule'];
+		$schedule = $conditions['schedule'];
+		if ( ! is_array( $schedule ) ) {
+			return true;
+		}
+
+		// The dates go straight into DateTime, which only takes strings.
 		$action      = $schedule['action'];
-		$from        = isset( $schedule['from'] ) ? $schedule['from'] : '';
-		$to          = isset( $schedule['to'] ) ? $schedule['to'] : '';
+		$from        = ( isset( $schedule['from'] ) && is_string( $schedule['from'] ) ) ? $schedule['from'] : '';
+		$to          = ( isset( $schedule['to'] ) && is_string( $schedule['to'] ) ) ? $schedule['to'] : '';
 		$no_end_date = ! empty( $schedule['no_end_date'] );
 
 		// Need at least from date.
@@ -1249,6 +1577,10 @@ class AyudaWP_Widget_Conditions {
 
 			case 'page':
 				$result = self::evaluate_page_rule( $rule );
+				break;
+
+			case 'url':
+				$result = self::evaluate_url_rule( $rule );
 				break;
 
 			case 'taxonomy':
@@ -1419,6 +1751,298 @@ class AyudaWP_Widget_Conditions {
 
 				return false;
 		}
+	}
+
+	/**
+	 * Maximum length of a stored URL pattern, in characters.
+	 *
+	 * @since 1.5.0
+	 */
+	const MAX_URL_PATTERN_LENGTH = 500;
+
+	/**
+	 * Evaluate URL rule.
+	 *
+	 * @since 1.5.0
+	 * @param array $rule Rule to evaluate.
+	 * @return bool True if rule matches.
+	 */
+	private static function evaluate_url_rule( $rule ) {
+		// The address is read as the browser sent it: sanitize_text_field() would
+		// delete its percent-encoded octets (accents, other alphabets).
+		$request_uri = ( isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) )
+			? wp_strip_all_tags( wp_unslash( $_SERVER['REQUEST_URI'] ) )
+			: '';
+
+		return self::url_rule_matches( $rule['minor'], $request_uri, self::get_home_path() );
+	}
+
+	/**
+	 * Path of the site home URL, for sites installed in a subdirectory.
+	 *
+	 * @since 1.5.0
+	 * @return string Path without slashes at the ends, empty for a site at the domain root.
+	 */
+	public static function get_home_path() {
+		return trim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
+	}
+
+	/**
+	 * Clean a URL pattern before it is stored.
+	 *
+	 * The pattern is kept as typed. Decoding, lower-casing and slashes are dealt
+	 * with when the rule is evaluated, by normalize_url_pattern().
+	 *
+	 * @since 1.5.0
+	 * @param mixed $pattern Pattern as typed or imported.
+	 * @return string Clean pattern, empty when there is nothing usable.
+	 */
+	public static function sanitize_url_pattern( $pattern ) {
+		if ( ! is_string( $pattern ) ) {
+			return '';
+		}
+
+		$pattern = wp_check_invalid_utf8( $pattern, true );
+		$pattern = wp_strip_all_tags( $pattern, true );
+		$pattern = trim( (string) preg_replace( '/[\x00-\x1F\x7F]+/', '', $pattern ) );
+
+		if ( mb_strlen( $pattern ) > self::MAX_URL_PATTERN_LENGTH ) {
+			$pattern = mb_substr( $pattern, 0, self::MAX_URL_PATTERN_LENGTH );
+		}
+
+		return $pattern;
+	}
+
+	/**
+	 * Tell whether a URL pattern matches a request.
+	 *
+	 * Depends on nothing but its arguments, so it can be checked outside
+	 * WordPress: see recursos/release-checks/permanentes/.
+	 *
+	 * @since 1.5.0
+	 * @param mixed  $pattern     Pattern as stored.
+	 * @param string $request_uri Request URI, as in $_SERVER['REQUEST_URI'].
+	 * @param string $home_path   Path of the site home URL, see get_home_path().
+	 * @return bool True if the pattern matches.
+	 */
+	public static function url_rule_matches( $pattern, $request_uri, $home_path = '' ) {
+		$pattern = self::normalize_url_pattern( $pattern, $home_path );
+		if ( null === $pattern ) {
+			return false;
+		}
+
+		$subject = self::url_subject( $request_uri, $home_path );
+
+		// A pattern with a `?` needs both halves to match. Nothing after the `?`
+		// asks for no query string at all (`/?` is the home page with nothing
+		// added); anything after it asks for a query string, and one that matches.
+		if ( null !== $pattern['query'] ) {
+			if ( ! self::url_glob( $pattern['path'], $subject['path'] ) ) {
+				return false;
+			}
+
+			if ( '' === $pattern['query'] ) {
+				return '' === $subject['query'];
+			}
+
+			return '' !== $subject['query'] && self::url_glob( $pattern['query'], $subject['query'] );
+		}
+
+		if ( self::url_glob( $pattern['path'], $subject['path'] ) ) {
+			return true;
+		}
+
+		if ( '' === $subject['query'] ) {
+			return false;
+		}
+
+		// Without a `?`, the pattern is also tried on the whole address, so that
+		// *utm_source=news* finds its text wherever it is. The slashes are
+		// collapsed here as they were in the pattern.
+		$address = $subject['path'] . '?' . preg_replace( '~/{2,}~', '/', $subject['query'] );
+
+		return self::url_glob( $pattern['whole'], $address );
+	}
+
+	/**
+	 * Reduce a URL pattern to the form it is compared in.
+	 *
+	 * The path always starts and ends with a slash unless a wildcard sits at
+	 * that end, which is what makes `shop`, `/shop` and `/shop/` the same rule
+	 * and lets `shop/*` cover /shop/ and everything below it.
+	 *
+	 * @since 1.5.0
+	 * @param mixed  $pattern   Pattern as stored.
+	 * @param string $home_path Path of the site home URL, see get_home_path().
+	 * @return array|null Array with `path`, `whole` (the same pattern without the closing slash, for the whole address) and `query` (null when the pattern has no `?`), or null for an empty pattern.
+	 */
+	public static function normalize_url_pattern( $pattern, $home_path = '' ) {
+		if ( ! is_string( $pattern ) ) {
+			return null;
+		}
+
+		$pattern = trim( $pattern );
+		if ( '' === $pattern ) {
+			return null;
+		}
+
+		// A full address pasted from the browser: keep what follows the host.
+		$pattern = (string) preg_replace( '~^[a-z][a-z0-9+.\-]*://[^/?#]*~i', '', $pattern );
+
+		// The fragment never reaches the server.
+		$pattern = substr( $pattern, 0, strcspn( $pattern, '#' ) );
+
+		$query = null;
+		$cut   = strpos( $pattern, '?' );
+		if ( false !== $cut ) {
+			$query   = self::url_fold( (string) substr( $pattern, $cut + 1 ) );
+			$pattern = (string) substr( $pattern, 0, $cut );
+		}
+
+		$path      = self::url_fold( $pattern );
+		$home_path = trim( self::url_fold( (string) $home_path ), '/' );
+
+		if ( '' === $path ) {
+			// `?utm_source=*` on its own means any page carrying that query string.
+			$path = ( null !== $query ) ? '*' : '/';
+		} elseif ( '' !== $home_path ) {
+			// Subdirectory installs: accept the path as the address bar shows it.
+			$bare = ltrim( $path, '/' );
+			if ( $bare === $home_path || 0 === strpos( $bare, $home_path . '/' ) ) {
+				$path = '/' . ltrim( (string) substr( $bare, strlen( $home_path ) ), '/' );
+			}
+		}
+
+		if ( '*' !== $path[0] && '/' !== $path[0] ) {
+			$path = '/' . $path;
+		}
+
+		$path  = (string) preg_replace( '~/{2,}~', '/', $path );
+		$path  = (string) preg_replace( '/\*{2,}/', '*', $path );
+		$whole = $path;
+
+		$last = substr( $path, -1 );
+		if ( '*' !== $last && '/' !== $last ) {
+			$path .= '/';
+		}
+
+		return array(
+			'path'  => $path,
+			'whole' => $whole,
+			'query' => $query,
+		);
+	}
+
+	/**
+	 * Reduce a request URI to the form URL patterns are compared with.
+	 *
+	 * @since 1.5.0
+	 * @param mixed  $request_uri Request URI, as in $_SERVER['REQUEST_URI'].
+	 * @param string $home_path   Path of the site home URL, see get_home_path().
+	 * @return array Array with `path` (always inside slashes) and `query` (empty when there is none).
+	 */
+	public static function url_subject( $request_uri, $home_path = '' ) {
+		$request_uri = is_string( $request_uri ) ? $request_uri : '';
+
+		// Some proxies forward the absolute URL.
+		$request_uri = (string) preg_replace( '~^[a-z][a-z0-9+.\-]*://[^/?#]*~i', '', $request_uri );
+		$request_uri = substr( $request_uri, 0, strcspn( $request_uri, '#' ) );
+
+		$query = '';
+		$cut   = strpos( $request_uri, '?' );
+		if ( false !== $cut ) {
+			$query       = self::url_fold( substr( $request_uri, $cut + 1 ) );
+			$request_uri = substr( $request_uri, 0, $cut );
+		}
+
+		$path      = trim( self::url_fold( $request_uri ), '/' );
+		$home_path = trim( self::url_fold( (string) $home_path ), '/' );
+
+		if ( '' !== $home_path ) {
+			if ( $path === $home_path ) {
+				$path = '';
+			} elseif ( 0 === strpos( $path, $home_path . '/' ) ) {
+				$path = (string) substr( $path, strlen( $home_path ) + 1 );
+			}
+		}
+
+		$path = trim( (string) preg_replace( '~/{2,}~', '/', $path ), '/' );
+
+		return array(
+			'path'  => ( '' === $path ) ? '/' : '/' . $path . '/',
+			'query' => $query,
+		);
+	}
+
+	/**
+	 * Decode a piece of URL and fold its case so both sides compare alike.
+	 *
+	 * Case folding rather than lower-casing: since PHP 8.3 mb_strtolower()
+	 * picks the final form of the Greek sigma by context, and the same word
+	 * would come out differently in a pattern and in an address.
+	 *
+	 * @since 1.5.0
+	 * @param string $value Piece of URL.
+	 * @return string
+	 */
+	private static function url_fold( $value ) {
+		$value = rawurldecode( $value );
+
+		if ( function_exists( 'mb_convert_case' ) && defined( 'MB_CASE_FOLD' ) ) {
+			return mb_convert_case( $value, MB_CASE_FOLD, 'UTF-8' );
+		}
+
+		return strtolower( $value );
+	}
+
+	/**
+	 * Match a string against a pattern where `*` stands for any run of characters.
+	 *
+	 * Done by hand and not with a regular expression: the subject is whatever
+	 * address a visitor requests, and this way a pattern with many wildcards
+	 * costs a few string searches instead of backtracking.
+	 *
+	 * @since 1.5.0
+	 * @param string $pattern Pattern, already normalized.
+	 * @param string $subject String to test.
+	 * @return bool
+	 */
+	private static function url_glob( $pattern, $subject ) {
+		if ( false === strpos( $pattern, '*' ) ) {
+			return $pattern === $subject;
+		}
+
+		$parts = explode( '*', $pattern );
+		$first = array_shift( $parts );
+		$last  = array_pop( $parts );
+
+		// What comes before the first wildcard has to open the subject...
+		$offset = strlen( $first );
+		if ( 0 !== strncmp( $subject, $first, $offset ) ) {
+			return false;
+		}
+
+		// ...what comes after the last one has to close it, without overlapping...
+		$end = strlen( $subject ) - strlen( $last );
+		if ( $end < $offset || ( '' !== $last && substr( $subject, $end ) !== $last ) ) {
+			return false;
+		}
+
+		// ...and the pieces in between have to appear in order in what is left.
+		foreach ( $parts as $part ) {
+			if ( '' === $part ) {
+				continue;
+			}
+
+			$found = strpos( $subject, $part, $offset );
+			if ( false === $found || $found + strlen( $part ) > $end ) {
+				return false;
+			}
+
+			$offset = $found + strlen( $part );
+		}
+
+		return true;
 	}
 
 	/**

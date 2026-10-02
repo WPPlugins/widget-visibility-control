@@ -95,7 +95,7 @@
 	 * Build minor terms for a specific taxonomy.
 	 */
 	function buildTaxonomyTerms( $condition, taxonomySlug, selectedMinor ) {
-		var $select = $condition.find( '.conditions-rule-minor' );
+		var $select = $condition.find( 'select.conditions-rule-minor' );
 		var data = ayudawp_wvc_conditions_data;
 
 		$select.empty();
@@ -106,6 +106,11 @@
 				$( '<option>' ).val( '' ).text( decodeEntities( data.taxonomy[ 0 ][ 1 ] ) )
 			);
 			$select.prop( 'disabled', false );
+
+			// A rule for a taxonomy that is no longer registered keeps its value.
+			if ( selectedMinor ) {
+				selectStoredValue( $select, selectedMinor );
+			}
 			return;
 		}
 
@@ -126,7 +131,7 @@
 		$select.prop( 'disabled', false );
 
 		if ( selectedMinor ) {
-			$select.val( selectedMinor );
+			selectStoredValue( $select, selectedMinor );
 		}
 	}
 
@@ -147,10 +152,65 @@
 	}
 
 	/**
+	 * Keep exactly one value field enabled per rule.
+	 *
+	 * Rule types and values are posted as two lists paired by position, and a
+	 * disabled field is not posted at all. Without the empty placeholder, a rule
+	 * with no value (Always, or a row left unfinished) would shift the values of
+	 * every rule below it.
+	 */
+	function syncValueFields( $condition ) {
+		var $select = $condition.find( 'select.conditions-rule-minor' );
+		var $url = $condition.find( 'input.conditions-rule-url' );
+
+		// A dropdown with nothing selected posts nothing, same as a disabled one.
+		var selectPosts = ! $select.prop( 'disabled' ) && $select.prop( 'selectedIndex' ) >= 0;
+		var urlPosts = $url.length > 0 && ! $url.prop( 'disabled' );
+
+		$condition.find( 'input.conditions-rule-empty' ).prop( 'disabled', selectPosts || urlPosts );
+	}
+
+	/**
+	 * Select a value in a dropdown, keeping it even when the list no longer has it.
+	 *
+	 * A rule can point at something that is gone (a deleted term, a page that
+	 * is no longer published). Setting a value the list does not have leaves the
+	 * dropdown with nothing selected, and then the rule would be saved empty or
+	 * not at all. The stored value is added as an option instead, so the rule is
+	 * saved as it was.
+	 */
+	function selectStoredValue( $select, value ) {
+		value = String( value );
+		$select.val( value );
+
+		if ( $select.val() !== value ) {
+			$select.append( $( '<option>' ).val( value ).text( value ) );
+			$select.val( value );
+		}
+	}
+
+	/**
+	 * Put the URL field away and give the row back to the dropdown.
+	 */
+	function resetUrlField( $condition ) {
+		$condition.find( 'input.conditions-rule-url' ).val( '' ).hide().prop( 'disabled', true );
+		$condition.find( '.conditions-rule-url-help' ).hide();
+		$condition.find( 'select.conditions-rule-minor' ).show();
+	}
+
+	/**
 	 * Build minor condition options based on major selection.
 	 */
 	function buildMinorConditions( $condition ) {
-		var $select = $condition.find( '.conditions-rule-minor' );
+		fillMinorConditions( $condition );
+		syncValueFields( $condition );
+	}
+
+	/**
+	 * Fill the value field of a rule: a dropdown for most types, a text field for URL.
+	 */
+	function fillMinorConditions( $condition ) {
+		var $select = $condition.find( 'select.conditions-rule-minor' );
 		var $picker = $condition.find( '.conditions-rule-taxonomy-picker' );
 		var major = $condition.attr( 'data-rule-major' ) || $condition.data( 'rule-major' ) || '';
 		var minor = $condition.attr( 'data-rule-minor' ) || $condition.data( 'rule-minor' ) || '';
@@ -161,6 +221,18 @@
 
 		// Hide taxonomy picker unless needed.
 		$picker.hide().prop( 'disabled', true );
+
+		// The URL rule takes free text instead of a choice from a list.
+		if ( 'url' === major ) {
+			$select.hide().prop( 'disabled', true );
+			$condition.find( 'input.conditions-rule-url' ).val( String( minor ) ).prop( 'disabled', false ).show();
+			$condition.find( '.conditions-rule-url-help' ).show();
+			$condition.find( '.conditions-rule-has-children' ).hide()
+				.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+			return;
+		}
+
+		resetUrlField( $condition );
 
 		if ( ! major || 'post_type' === major || 'always' === major ) {
 			$select.prop( 'disabled', true );
@@ -217,7 +289,7 @@
 		$select.prop( 'disabled', false );
 
 		if ( minor ) {
-			$select.val( minor );
+			selectStoredValue( $select, minor );
 		}
 
 		// Handle "has children" checkbox for pages.
@@ -253,11 +325,16 @@
 
 	/**
 	 * Reset rule indexes for proper form submission.
+	 *
+	 * The index to renumber is the last one in the name. The first number in it
+	 * is the widget's own, and replacing that one sent the checkbox to a widget
+	 * that does not exist, so "Include children" was lost after adding or
+	 * removing a rule.
 	 */
 	function resetRuleIndexes( $conditions ) {
 		var index = 0;
 		$conditions.find( 'span.conditions-rule-has-children input[type="checkbox"]' ).each( function() {
-			$( this ).attr( 'name', $( this ).attr( 'name' ).replace( /\[\d+\]/, '[' + index + ']' ) );
+			$( this ).attr( 'name', $( this ).attr( 'name' ).replace( /\[\d+\]$/, '[' + index + ']' ) );
 			index++;
 		} );
 	}
@@ -355,10 +432,12 @@
 		if ( majorVal ) {
 			buildMinorConditions( $condition );
 		} else {
+			resetUrlField( $condition );
 			$condition.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
 			$condition.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true );
 			$condition.find( '.conditions-rule-has-children' ).hide()
 				.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+			syncValueFields( $condition );
 		}
 	} );
 
@@ -372,10 +451,16 @@
 		$condition.attr( 'data-rule-minor', newMinor );
 
 		buildTaxonomyTerms( $condition, taxonomySlug, newMinor );
+		syncValueFields( $condition );
 
 		// Hide children checkbox when taxonomy changes.
 		$condition.find( '.conditions-rule-has-children' ).hide()
 			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+	} );
+
+	// URL field: keep the rule in step with what is typed.
+	$( document ).on( 'input change', 'input.conditions-rule-url', function() {
+		$( this ).closest( '.condition' ).attr( 'data-rule-minor', $( this ).val() );
 	} );
 
 	// Minor condition change.
@@ -412,10 +497,12 @@
 			.attr( 'data-rule-has-children', '' );
 
 		$clone.find( 'select.conditions-rule-major' ).val( '' );
+		resetUrlField( $clone );
 		$clone.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
 		$clone.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true ).val( '' );
 		$clone.find( '.conditions-rule-has-children' ).hide()
 			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+		syncValueFields( $clone );
 
 		$clone.insertAfter( $condition );
 

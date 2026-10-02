@@ -4,11 +4,11 @@ Tags: widget logic, widget options, widget visibility, conditional widgets, jetp
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Lightweight conditional widget visibility. Show or hide widgets by page, post type, category, user role, login status, and schedule.
+Lightweight conditional widget visibility. Show or hide widgets by page, URL, post type, category, user role, login status, and schedule.
 
 == Description ==
 
@@ -19,6 +19,7 @@ Widget Visibility Control lets you decide exactly where each widget appears on y
 This plugin gives you control over where your widgets appear:
 
 * **Page targeting** - Show widgets on the front page, blog page, specific pages, or 404 error page
+* **URL targeting** - Show or hide widgets by the address of the page, with `*` as a wildcard: `shop/*` covers /shop/ and everything below it
 * **Content targeting** - Display widgets only on certain categories, tags, or custom taxonomies
 * **Cascading taxonomy selector** - Quickly find terms in sites with many taxonomies (WooCommerce friendly)
 * **Include child terms** - Match child terms automatically for hierarchical taxonomies
@@ -70,7 +71,7 @@ If you've been using Jetpack just for widget visibility and want to reduce your 
 Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026 and no longer receives updates. Widget Visibility Control is a safe, maintained alternative:
 
 * **No PHP eval** - Visibility rules are stored as structured data, not as executable PHP code
-* **Assisted import** - On detection of Widget Logic data, an importer translates the most common conditional tags (is_home, is_page, is_category, current_user_can, is_user_logged_in...) into proper visibility rules, including value lists and negated conditions. Works with data from both Widget Logic 5.x and 6.x
+* **Assisted import** - On detection of Widget Logic data, an importer translates the most common conditional tags (is_home, is_page, is_category, current_user_can, is_user_logged_in...) into proper visibility rules, including value lists, negated conditions and the checks on the current URL that many sites relied on. Works with data from both Widget Logic 5.x and 6.x
 * **Works even if you already removed it** - The importer reads the rules Widget Logic left in your database, so it works whether the plugin is still active, deactivated, or deleted
 * **You decide what's tricky** - For rules we can't translate automatically, the importer explains why and asks per widget whether to import as always visible, always hidden, or skip
 * **Original data preserved** - Your Widget Logic data stays in the database until you choose to clean it up, and the original code of each imported widget is kept as a reference even after that
@@ -79,8 +80,8 @@ Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026 a
 
 If you only use Widget Options for visibility and want a lighter, focused plugin without the pro upsells:
 
-* **No pro version** - All features included in the free plugin
-* **Visibility-first** - We do one thing well: show/hide widgets based on pages, content, users, roles, and schedule
+* **No pro version** - All features included in the free plugin, URL targeting with wildcards among them
+* **Visibility-first** - We do one thing well: show/hide widgets based on pages, URLs, content, users, roles, and schedule
 * **Compatible interfaces** - Works in the block-based widget editor, the classic widget editor, and the Customizer
 * **Quick try** - Install alongside Widget Options to compare; switch when you're ready
 
@@ -108,7 +109,7 @@ When using native block widgets, select any block in a widget area, then look in
 If you have the Classic Widgets plugin active, click the **"Visibility"** button that appears below each widget's settings.
 
 **In Appearance > Customize > Widgets:**
-The Customizer always uses the classic interface. Click the **"Visibility"** button below each widget's settings to configure rules.
+The Customizer uses the same interface as your Widgets screen. With block-based widgets, select a block, choose "Show more settings" in its options menu, and you'll find the **Visibility** panel; Legacy Widgets keep their **"Visibility"** button. With classic widgets, click the **"Visibility"** button below each widget's settings.
 
 **Legacy Widgets in block editor:**
 When you add a Legacy Widget block, expand the widget settings and you'll find the **"Visibility"** button in the classic interface within the block.
@@ -124,7 +125,7 @@ Yes! Widget Visibility Control works with all widget editing interfaces:
 * **Block-based widgets** (Appearance > Widgets): Visibility settings appear in the **Visibility** panel in the right sidebar.
 * **Legacy Widgets** in the block editor: The classic "Visibility" button appears within the legacy widget interface.
 * **Classic Widgets plugin**: If you prefer the traditional widget interface, the "Visibility" button appears below each widget.
-* **Customizer** (Appearance > Customize > Widgets): Always uses the classic "Visibility" button interface.
+* **Customizer** (Appearance > Customize > Widgets): Follows your Widgets screen, so you get the **Visibility** panel with block-based widgets and the "Visibility" button with classic widgets.
 
 = I'm using Jetpack. Will my visibility rules be preserved? =
 
@@ -194,7 +195,26 @@ Rules that are just a constant (true, false, or combinations like !(true || fals
 
 Lists of values are supported too, in both notations: is_page( array( 1, 2, 3 ) ) and is_page( [ 1, 2, 3 ] ). So are negated rules like !is_home(), !is_page(2) && !is_page(3), or !( is_home() || is_category(5) ), which are imported as "hide" rules.
 
-Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, wp_is_mobile, code reading $_SERVER or post meta, and custom functions. For those the importer tells you why and asks what to do with that widget.
+Checks on the current address are translated into URL rules: `strpos()`, `stripos()` or `str_contains()` on `$_SERVER['REQUEST_URI']` for "the address contains", `strpos( ... ) === 0` or `str_starts_with()` for "the address starts with", and `$_SERVER['REQUEST_URI'] == '/some/path/'` for an exact address. Their negated forms are imported as "hide" rules.
+
+Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, wp_is_mobile, regular expressions, code reading post meta or any variable other than `$_SERVER['REQUEST_URI']`, and custom functions. For those the importer tells you why and asks what to do with that widget.
+
+= How does the URL rule work? =
+
+Choose "URL" as the rule type and type the address you want to match. A path is enough (`shop`, `/shop/` and `shop/` all mean the same page), and you can also paste the full URL from the browser.
+
+Use `*` as a wildcard for any run of characters:
+
+* `shop/*` matches /shop/ and everything below it
+* `shop*` matches /shop/, /shop/shoes/ and also /shopping/
+* `*/reviews` matches any address whose last part is "reviews"
+* `*sale*` matches any address with "sale" in it
+
+Upper and lower case make no difference, and neither does the final slash. Each rule holds one pattern: to cover several addresses, add one rule for each and leave them joined with OR.
+
+To look at the query string, write it after a `?`: `shop?orderby=price` matches /shop/ with exactly that query, `?*promo=*` matches any page that carries a "promo" parameter, and `*promo=summer*` finds that text anywhere in the address. A `?` with nothing after it asks for no query string at all, so `/?` is the home page only when nothing follows it.
+
+Two things worth knowing. If your site uses a page cache, rules that depend on tracking parameters may not vary, because many caches serve the same stored page whatever the utm_ values are. And a URL rule only looks at the address: to show a widget to certain people, use the User, Role or Capability rules instead.
 
 = Will my Widget Logic data be deleted after import? =
 
@@ -222,26 +242,27 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
-= 1.4.0 =
-* New: Export and restore — download every visibility rule as a JSON file and load it back later, with a choice of merging it into what you already have or replacing everything. Replaces the placeholder that was in the Import / Export tab, and works as a real backup or as a way to move a setup from staging to production.
-* New: "Capability" rule type — show or hide widgets based on a specific user capability (manage_options, edit_posts, or any capability registered by your plugins), not just by role. The list of capabilities can be tailored with the `ayudawp_wvc_capabilities` filter.
-* New: Three new page conditions — any single content, sticky post, and paginated archive (page 2 and beyond).
-* New: The Widget Logic importer understands many more rules: current_user_can(), is_singular(), is_sticky(), is_paged(), is_page() with no arguments, has_term(), has_category(), is_attachment(), is_privacy_policy(), is_tree(), lists of values such as is_page( array( 1, 2, 3 ) ) in both array notations, and negated conditions such as !is_home() or !is_page(2) && !is_page(3).
-* New: The Widget Logic importer covers WooCommerce shops: is_product(), is_shop(), is_cart(), is_checkout(), is_account_page(), is_product_category(), is_product_tag() and is_woocommerce().
-* New: Widget Logic rules that are just a constant, like true, false or !(true || false), now import as always visible or always hidden instead of asking you to decide.
-* New: The original Widget Logic code is now kept when you import, including for the widgets you decide by hand, so you can still check what each widget used to do even after removing the Widget Logic data.
-* Improved: The Widget Logic notice and the import screen now state that Widget Logic was closed on the WordPress.org plugin directory on 14 April 2026, and explain that the import works even if the plugin is already deactivated or deleted.
-* Improved: Clearer explanations in the importer for the rules that still cannot be translated automatically, so it is easier to decide what to do with each widget.
-* Improved: The Import / Export sections can now be folded away, and each one remembers whether you left it open. Export is now the first section, since the import steps stop being useful once you have run them.
-* Improved: Tested up to WordPress 7.1
-* Fix: The "Dismiss" button on the Jetpack and Widget Logic notices was rendered as an underlined link inside a box instead of a regular button.
+= 1.5.0 =
+Adds a URL rule with * as a wildcard, and the Widget Logic importer now translates rules that check the URL. Security fix: the rules of classic widgets could be skipped by some requests. Also fixes saving in the block-based widgets screen and in the Customizer.
+
+* New: "URL" rule type — show or hide a widget by the address of the page. Type a path or paste a full URL, and use `*` as a wildcard: `shop/*` covers /shop/ and everything below it, and `*sale*` any address with that word in it. Query strings can be matched too, as in `shop?orderby=price`. Available in classic widgets and in block widgets.
+* New: The Widget Logic importer translates rules that check the current address, such as `strpos( $_SERVER['REQUEST_URI'], '/shop/' ) !== false`, `str_contains()`, "starts with" checks and exact comparisons, together with their negated forms. They become URL rules instead of asking you to decide.
+* Improved: The rule row in classic widgets has been laid out again. The dropdown arrow no longer sits under the "or" label and the delete button, and a long page or term name is cut short instead of spilling out of the box, which was most visible in narrow panels.
+* Improved: The classic widgets script no longer asks WordPress to load jQuery UI, which it never used.
+* Fix: Visibility rules of classic widgets could be bypassed. A request carrying certain parameters was answered with every widget in the page, whatever its rules said, including widgets meant only for logged-in users or for a role. The rules are now applied to every front-end request. Rules set on blocks were not affected.
+* Fix: In the block-based widgets screen, saving one widget area could move the legacy widgets of the other areas to Inactive widgets when their rules were not met at that moment, and an area holding such widgets could fail to save with an error. The list of widgets is no longer filtered outside front-end pages.
+* Fix: With the classic widgets interface, rules changed in the Customizer were not saved: it reported the changes as published and kept the old rules. They are now previewed while you edit and saved when you publish.
+* Fix: In classic widgets, a rule without a value (Always, or a row left unfinished) placed above other rules made the rules below it lose their value when saving, so the widget could stop showing without warning.
+* Fix: In classic widgets, the "Include children" option was lost on saving if a rule had been added or removed in that widget since its settings were opened.
+* Fix: On PHP 8, a block whose visibility rules were not well formed, for instance after hand-editing its markup, caused a fatal error on every page that showed it. Rules that are not well formed are now ignored.
+* Fix: In right-to-left languages the visibility panel of classic widgets was loading without most of its styles.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/widget-visibility-control/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.4.0 =
-Adds JSON export and restore of your rules, a Capability rule and three new page conditions. The Widget Logic importer now translates many more rules, including value lists and negated conditions, and keeps the original code for reference.
+= 1.5.0 =
+Adds a URL rule with * as a wildcard, and the Widget Logic importer now translates rules that check the URL. Security fix: the rules of classic widgets could be skipped by some requests. Also fixes saving in the block-based widgets screen and in the Customizer.
 
 == Support ==
 
