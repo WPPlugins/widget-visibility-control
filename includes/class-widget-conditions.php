@@ -64,16 +64,13 @@ class AyudaWP_Widget_Conditions {
 
 		// Everything below only decides which editing hooks to add.
 
-		// Check if Jetpack Widget Visibility is active - if so, skip admin UI to avoid conflict.
-		// We still process frontend filtering for rules stored in our format.
-		$jetpack_wv_active = false;
+		// Jetpack Widget Visibility owns the editing interface when it is active,
+		// and then this plugin shows none of its own. Front-end filtering of the
+		// rules already stored in our format runs either way, above.
+		$jetpack_wv_active = self::jetpack_widget_visibility_active();
 
-		if ( class_exists( 'Jetpack' ) && method_exists( 'Jetpack', 'is_module_active' ) ) {
-			// Jetpack is installed - check if module is actually active.
-			$jetpack_wv_active = Jetpack::is_module_active( 'widget-visibility' );
-		} elseif ( class_exists( 'Jetpack_Widget_Conditions' ) && ! class_exists( 'Jetpack' ) ) {
-			// Jetpack_Widget_Conditions exists without main Jetpack class - assume standalone use.
-			$jetpack_wv_active = true;
+		if ( $jetpack_wv_active && is_admin() ) {
+			add_action( 'admin_notices', array( __CLASS__, 'jetpack_in_charge_notice' ) );
 		}
 
 		// Skip legacy widget preview in block editor.
@@ -131,9 +128,18 @@ class AyudaWP_Widget_Conditions {
 					$add_html_to_form      = true;
 				}
 
-				if ( isset( $_SERVER['REQUEST_METHOD'] ) && 'GET' !== $_SERVER['REQUEST_METHOD'] && strpos( $current_url, '/wp/v2/widgets' ) !== false ) {
-					$handle_widget_updates = true;
-					$add_html_to_form      = true;
+				if ( strpos( $current_url, '/wp/v2/widgets' ) !== false ) {
+					// The legacy widget block asks for the form of a widget that is
+					// already saved with GET /wp/v2/widgets/<id>, and only a widget
+					// just inserted goes through the encode route above
+					// (wp-includes/js/dist/widgets.js:563-580 and :581-596 in
+					// WordPress 7.1.3). Reading the form is not saving it, so the
+					// panel is added on any method and the save stays on the rest.
+					$add_html_to_form = true;
+
+					if ( isset( $_SERVER['REQUEST_METHOD'] ) && 'GET' !== $_SERVER['REQUEST_METHOD'] ) {
+						$handle_widget_updates = true;
+					}
 				}
 			}
 
@@ -142,13 +148,79 @@ class AyudaWP_Widget_Conditions {
 			}
 
 			if ( $handle_widget_updates ) {
-				add_filter( 'widget_update_callback', array( __CLASS__, 'widget_update' ), 10, 3 );
+				add_filter( 'widget_update_callback', array( __CLASS__, 'widget_update' ), 10, 4 );
 			}
 
 			// Load assets on widgets screen and customizer.
 			add_action( 'admin_enqueue_scripts', array( __CLASS__, 'admin_enqueue_scripts' ) );
 			add_action( 'sidebar_admin_setup', array( __CLASS__, 'widget_admin_setup' ) );
 		}
+	}
+
+	/**
+	 * Whether Jetpack Widget Visibility is the one in charge of the interface.
+	 *
+	 * Asked from here by both halves of the editing interface, the classic panel
+	 * and the block editor one, so that a site never gets one of them and not
+	 * the other. Up to 1.5.0 only the classic panel asked, and the block editor
+	 * one registered itself at file load with no check at all: with Jetpack's
+	 * module active that left visibility controls on blocks and none on legacy
+	 * widgets, which is the shape of a report received on 19 Oct 2026.
+	 *
+	 * The second branch is a guess kept for compatibility: it reads a class name
+	 * without being able to ask whether the module behind it does anything. If
+	 * this ever stands aside when it should not, that is the branch to look at.
+	 *
+	 * @since 1.5.1
+	 * @return bool True when Jetpack's module is in charge.
+	 */
+	public static function jetpack_widget_visibility_active() {
+		if ( class_exists( 'Jetpack' ) && method_exists( 'Jetpack', 'is_module_active' ) ) {
+			// Jetpack is installed: ask whether the module is really active.
+			return (bool) Jetpack::is_module_active( 'widget-visibility' );
+		}
+
+		// The class without the main Jetpack class: assume standalone use. Kept
+		// exactly as it was in 1.5.0, down to the `! class_exists( 'Jetpack' )`:
+		// this release changes who asks, not what the answer is.
+		return class_exists( 'Jetpack_Widget_Conditions' ) && ! class_exists( 'Jetpack' );
+	}
+
+	/**
+	 * Say on the widgets screen that Jetpack is the one providing the controls.
+	 *
+	 * Without this the screen just has no controls of ours and nothing explains
+	 * why, which is a support thread waiting to happen.
+	 *
+	 * **It is only seen with the classic widgets screen.** Measured on 23 Oct
+	 * 2026: the block-based widgets editor serves the notice in its HTML and its
+	 * React app then removes it, so that screen ends with zero `.notice` nodes.
+	 * The same happens to the longer notice of AyudaWP_Jetpack_Migrator, which is
+	 * part of why nobody noticed the half-disabled interface. Reaching the block
+	 * editor needs its own notice store (`core/notices`) and is pending.
+	 *
+	 * @since 1.5.1
+	 * @return void
+	 */
+	public static function jetpack_in_charge_notice() {
+		global $pagenow;
+
+		if ( 'widgets.php' !== $pagenow || ! current_user_can( 'edit_theme_options' ) ) {
+			return;
+		}
+
+		// The migrator prints its own, longer explanation while its notice has
+		// not been dismissed, and two notices saying the same thing are worse
+		// than one. This one is what is left after that dismissal, which is
+		// permanent (the `ayudawp_wvc_jetpack_notice_dismissed` option).
+		if ( class_exists( 'AyudaWP_Jetpack_Migrator' ) && AyudaWP_Jetpack_Migrator::is_showing_jetpack_notice() ) {
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-info"><p>%s</p></div>',
+			esc_html__( 'Widget Visibility Control is standing aside: the visibility controls on this screen are the ones from Jetpack, whose Widget Visibility module is active. Turn that module off to use this plugin instead. Rules already saved keep being applied either way.', 'widget-visibility-control' )
+		);
 	}
 
 	/**
@@ -544,6 +616,21 @@ class AyudaWP_Widget_Conditions {
 	 * @return void
 	 */
 	public static function widget_conditions_admin( $widget, $return, $instance ) {
+		// The form of a widget that sits in a sidebar registered with
+		// `show_in_rest` can be read by anybody through
+		// GET /wp/v2/widgets/<id>?context=edit: core's
+		// get_item_permissions_check() returns true for that sidebar without
+		// asking for any capability
+		// (wp-includes/rest-api/endpoints/class-wp-rest-widgets-controller.php:178-186
+		// and :199-203 in WordPress 7.1.3). Measured with no session on
+		// 21 Oct 2026: HTTP 200 and 14,982 bytes of form. Core already puts the
+		// widget's own settings in there, and the rules are not added to it for
+		// somebody who could not edit them anyway. Widgets belong to one site,
+		// so the per-site capability is the right one on a network too.
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return;
+		}
+
 		// Get widget ID (e.g., 'categories-2').
 		$widget_id = $widget->id;
 
@@ -875,19 +962,27 @@ class AyudaWP_Widget_Conditions {
 	 * Process widget conditions on save.
 	 *
 	 * @since 1.0.0
-	 * @param array $instance     Current widget settings.
-	 * @param array $new_instance New settings from form.
-	 * @param array $old_instance Previous settings.
+	 * @param array          $instance     Current widget settings.
+	 * @param array          $new_instance New settings from form.
+	 * @param array          $old_instance Previous settings.
+	 * @param WP_Widget|null $widget       The widget being saved, as the filter passes it.
 	 * @return array Modified settings.
 	 */
-	public static function widget_update( $instance, $new_instance, $old_instance ) {
+	public static function widget_update( $instance, $new_instance, $old_instance, $widget = null ) {
 		$conditions              = array();
 		$conditions['action']    = isset( $new_instance['conditions']['action'] ) ? sanitize_text_field( $new_instance['conditions']['action'] ) : 'show';
 		$conditions['match_all'] = ! empty( $new_instance['conditions']['match_all'] ) ? '1' : '0';
 		$conditions['rules']     = array();
 
-		// Get widget ID from the form.
-		$widget_id = isset( $new_instance['conditions']['widget_id'] ) ? sanitize_text_field( $new_instance['conditions']['widget_id'] ) : '';
+		// Whether a form came with this update is told by this field, and only by
+		// it: the Customizer also redraws a widget from the value of its setting
+		// alone, with no fields at all. See the `'' === $form_widget_id` branch.
+		$form_widget_id = isset( $new_instance['conditions']['widget_id'] ) ? sanitize_text_field( $new_instance['conditions']['widget_id'] ) : '';
+
+		// The id the rules are stored under comes from the widget the filter
+		// passes, which is the one core is really saving, and falls back to the
+		// form only if the filter gave nothing.
+		$widget_id = ( $widget instanceof WP_Widget && '' !== (string) $widget->id ) ? (string) $widget->id : $form_widget_id;
 
 		if ( isset( $new_instance['conditions']['rules_major'] ) && is_array( $new_instance['conditions']['rules_major'] ) ) {
 			foreach ( $new_instance['conditions']['rules_major'] as $index => $major_rule ) {
@@ -947,7 +1042,7 @@ class AyudaWP_Widget_Conditions {
 			// wp-includes/class-wp-customize-widgets.php:1601), and then the
 			// instance itself arrives where the fields would be. "No fields" is
 			// not "no rules": the rules that value carried stay as they were.
-			if ( '' === $widget_id ) {
+			if ( '' === $form_widget_id ) {
 				$carried = self::get_pending_conditions( $new_instance );
 
 				if ( null === $carried ) {
@@ -976,8 +1071,15 @@ class AyudaWP_Widget_Conditions {
 			return $instance;
 		}
 
-		// Save to our data manager.
-		if ( ! empty( $widget_id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+		// Save to our data manager. The gate is the form field, not the id: with
+		// no form there is nothing to save and nothing to remove, and the id now
+		// comes from the widget object, so it is never empty. Gating on the id
+		// deleted the stored rules of a widget whose title was edited through
+		// PUT /wp/v2/widgets/<id>, which sends the instance and no panel fields
+		// (measured 21 Oct 2026; the cell [sin-panel] of panel-widget-heredado
+		// covers it). Up to 1.5.0 the id *was* the form field, so one test did
+		// the work of both.
+		if ( '' !== $form_widget_id && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 			// Clear cache before saving to ensure fresh data.
 			AyudaWP_WVC_Data_Manager::clear_cache();
 
@@ -1398,7 +1500,14 @@ class AyudaWP_Widget_Conditions {
 		$condition_result = false;
 
 		foreach ( $rules as $rule ) {
-			$condition_key = md5( wp_json_encode( $rule ) );
+			// The key is built from the three fields the evaluation reads, not from
+			// the encoded rule: wp_json_encode() returns false for anything it
+			// cannot encode, and two such rules would then share one key. Each
+			// value goes behind its length so no pair of them can run together
+			// into the same string. normalize_rule() guarantees both are strings.
+			$condition_key = strlen( $rule['major'] ) . ':' . $rule['major']
+				. '|' . strlen( $rule['minor'] ) . ':' . $rule['minor']
+				. '|' . ( empty( $rule['has_children'] ) ? '0' : '1' );
 
 			if ( isset( $condition_result_cache[ $condition_key ] ) ) {
 				$condition_result = $condition_result_cache[ $condition_key ];
@@ -1455,6 +1564,58 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		return $rule;
+	}
+
+	/**
+	 * Whether a capability is one that core only answers about a given object.
+	 *
+	 * `current_user_can( 'edit_post' )` with no object makes map_meta_cap() warn
+	 * through _doing_it_wrong() and return `do_not_allow`
+	 * (wp-includes/capabilities.php, one branch per capability; measured on
+	 * WordPress 7.1.3). The rule has no object to offer, so the answer was
+	 * already false for every capability listed here and the only thing this
+	 * changes is that the notice is gone.
+	 *
+	 * The list is explicit on purpose. It holds the capabilities of core that
+	 * read `$args[0]` AND answer false without it: `remove_user` reads it too
+	 * but answers true for an administrator, so it is not here.
+	 *
+	 * The Capability dropdown only ever offers capabilities declared by a role,
+	 * which are primitive, so one of these can only arrive from block markup,
+	 * from imported data or through the `ayudawp_wvc_capabilities` filter.
+	 *
+	 * @since 1.5.1
+	 * @param string $capability Capability name.
+	 * @return bool True if core needs an object to answer about it.
+	 */
+	private static function capability_needs_object( $capability ) {
+		$needs_object = array(
+			'add_comment_meta',
+			'add_post_meta',
+			'add_term_meta',
+			'add_user_meta',
+			'assign_term',
+			'delete_comment_meta',
+			'delete_page',
+			'delete_post',
+			'delete_post_meta',
+			'delete_term',
+			'delete_term_meta',
+			'delete_user_meta',
+			'edit_comment',
+			'edit_comment_meta',
+			'edit_page',
+			'edit_post',
+			'edit_post_meta',
+			'edit_term',
+			'edit_term_meta',
+			'edit_user_meta',
+			'publish_post',
+			'read_page',
+			'read_post',
+		);
+
+		return in_array( (string) $capability, $needs_object, true );
 	}
 
 	/**
@@ -1564,7 +1725,9 @@ class AyudaWP_Widget_Conditions {
 				break;
 
 			case 'capability':
-				$result = ! empty( $rule['minor'] ) && current_user_can( $rule['minor'] );
+				$result = ! empty( $rule['minor'] )
+					&& ! self::capability_needs_object( $rule['minor'] )
+					&& current_user_can( $rule['minor'] );
 				break;
 
 			case 'tag':

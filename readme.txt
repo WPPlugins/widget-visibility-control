@@ -4,7 +4,7 @@ Tags: widget logic, widget options, widget visibility, conditional widgets, jetp
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -118,6 +118,15 @@ When you add a Legacy Widget block, expand the widget settings and you'll find t
 
 == Frequently Asked Questions ==
 
+= I cannot find the Visibility controls on a widget. Where are they? =
+
+In two different places, depending on the widget:
+
+* **A block** (Paragraph, Categories, Image...): in the **Visibility** panel of the right sidebar.
+* **A classic widget** shown as a legacy widget: in a **Visibility** button at the **bottom of the widget itself**, under its own fields. Not in the right sidebar.
+
+If the right sidebar of a classic widget says so and you still see no button, check whether Jetpack Widget Visibility is active, because then Jetpack provides the controls and this plugin stands aside.
+
 = Does this work with the block-based widget editor? =
 
 Yes! Widget Visibility Control works with all widget editing interfaces:
@@ -133,7 +142,7 @@ Yes. On activation, the plugin automatically imports all your existing Jetpack W
 
 = Can I use this alongside Jetpack? =
 
-Yes, but to avoid conflicts, our visibility interface is automatically disabled while Jetpack Widget Visibility module is active. You can continue using Jetpack's interface, and when you disable the Jetpack module, our interface will take over automatically. Your visibility rules are stored in both formats, so the transition is seamless.
+Yes, but to avoid conflicts, our visibility interface is automatically disabled while Jetpack Widget Visibility module is active, for blocks and for classic widgets alike, and a notice on the Widgets screen tells you so. You can continue using Jetpack's interface, and when you disable the Jetpack module, our interface will take over automatically. Your visibility rules are stored in both formats, so the transition is seamless. Rules already saved keep being applied either way.
 
 = What happens if I deactivate or uninstall this plugin? =
 
@@ -242,6 +251,17 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
+= 1.5.1 =
+Fixes the visibility controls being left on blocks while Jetpack is in charge of them, and several small fixes in how visibility rules are stored and evaluated.
+
+* Improved: The visibility rules of a widget are no longer included in the widget form that the REST API returns to someone who cannot edit widgets. On a site whose widget area is registered as visible in the REST API, WordPress answers that request without asking for any permission.
+* Improved: A rule using a capability that WordPress only answers about a specific item, such as edit_post, no longer writes a notice to the debug log. That rule never matched before either, so nothing changes in what visitors see.
+* Improved: Visibility rules are stored under the id of the widget WordPress is saving, instead of the one reported by the form.
+* Improved: Two rules that could not be encoded no longer share one cached result within the same request.
+* Improved: Importing rules in Jetpack format now cleans the URL patterns it finds, as the plugin already did with its own.
+* Improved: The visibility panel is also added to the widget form that the REST API returns for a widget that is already saved, which external clients of the API read.
+* Fix: While the Jetpack Widget Visibility module is active this plugin stands aside, as the FAQ has always said, and now it does so in the block editor too. Until this version the block panel stayed on while the one for classic widgets was switched off, so a site ended up with controls on blocks and none on classic widgets, writing to a place Jetpack does not read. Rules already saved keep being applied either way.
+
 = 1.5.0 =
 Adds a URL rule with * as a wildcard, and the Widget Logic importer now translates rules that check the URL. Security fix: the rules of classic widgets could be skipped by some requests. Also fixes saving in the block-based widgets screen and in the Customizer.
 
@@ -261,8 +281,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 1.5.0 =
-Adds a URL rule with * as a wildcard, and the Widget Logic importer now translates rules that check the URL. Security fix: the rules of classic widgets could be skipped by some requests. Also fixes saving in the block-based widgets screen and in the Customizer.
+= 1.5.1 =
+Fixes the visibility controls being left on blocks while Jetpack is in charge of them, and several small fixes in how visibility rules are stored and evaluated.
 
 == Support ==
 

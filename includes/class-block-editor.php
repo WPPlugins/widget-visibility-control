@@ -24,11 +24,22 @@ class AyudaWP_Block_Editor {
 	 * @return void
 	 */
 	public static function init() {
-		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_editor_assets' ) );
-		
+		// What is already stored keeps deciding what renders, whoever owns the
+		// editing interface. Registered first and on its own, like the front-end
+		// filtering of classic widgets: nothing below may switch it off.
 		// Use pre_render_block to completely skip rendering hidden blocks.
 		// This prevents the empty wrapper issue.
 		add_filter( 'pre_render_block', array( __CLASS__, 'pre_render_block' ), 10, 2 );
+
+		// The editing interface is all of this plugin's or none of it. Up to
+		// 1.5.0 the classic panel stood aside for Jetpack and this half did not,
+		// so a site with Jetpack's module active had controls on blocks and none
+		// on legacy widgets.
+		if ( AyudaWP_Widget_Conditions::jetpack_widget_visibility_active() ) {
+			return;
+		}
+
+		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_editor_assets' ) );
 
 		// Register block attributes early.
 		self::maybe_add_block_attributes();
@@ -217,5 +228,7 @@ class AyudaWP_Block_Editor {
 	}
 }
 
-// Initialize block editor support.
-AyudaWP_Block_Editor::init();
+// No self-initialization here on purpose. Both halves of the interface decide
+// on `plugins_loaded`, from ayudawp_wvc_init(), so that they read the same
+// answer about Jetpack: at file load time another plugin's classes may not be
+// declared yet.

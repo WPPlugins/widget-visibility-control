@@ -75,6 +75,21 @@ class AyudaWP_Jetpack_Migrator {
 	}
 
 	/**
+	 * Whether this class is printing its Jetpack warning on this request.
+	 *
+	 * Asked by AyudaWP_Widget_Conditions::jetpack_in_charge_notice(), so that the
+	 * two explanations are never printed one under the other. The conditions stay
+	 * here, next to the notice they describe, instead of being copied there where
+	 * they would drift apart.
+	 *
+	 * @since 1.5.1
+	 * @return bool True while the Jetpack warning of this class is on screen.
+	 */
+	public static function is_showing_jetpack_notice() {
+		return self::should_show_notice() && self::is_jetpack_widget_visibility_active();
+	}
+
+	/**
 	 * Check if current screen should show the notice.
 	 *
 	 * @since 1.0.0

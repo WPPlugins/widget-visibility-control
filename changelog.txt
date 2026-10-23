@@ -3,6 +3,15 @@ Widget Visibility Control — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.5.1 =
+* Improved: The visibility rules of a widget are no longer included in the widget form that the REST API returns to someone who cannot edit widgets. On a site whose widget area is registered as visible in the REST API, WordPress answers that request without asking for any permission.
+* Improved: A rule using a capability that WordPress only answers about a specific item, such as edit_post, no longer writes a notice to the debug log. That rule never matched before either, so nothing changes in what visitors see.
+* Improved: Visibility rules are stored under the id of the widget WordPress is saving, instead of the one reported by the form.
+* Improved: Two rules that could not be encoded no longer share one cached result within the same request.
+* Improved: Importing rules in Jetpack format now cleans the URL patterns it finds, as the plugin already did with its own.
+* Improved: The visibility panel is also added to the widget form that the REST API returns for a widget that is already saved, which external clients of the API read.
+* Fix: While the Jetpack Widget Visibility module is active this plugin stands aside, as the FAQ has always said, and now it does so in the block editor too. Until this version the block panel stayed on while the one for classic widgets was switched off, so a site ended up with controls on blocks and none on classic widgets, writing to a place Jetpack does not read. Rules already saved keep being applied either way.
+
 = 1.5.0 =
 * New: "URL" rule type — show or hide a widget by the address of the page. Type a path or paste a full URL, and use `*` as a wildcard: `shop/*` covers /shop/ and everything below it, and `*sale*` any address with that word in it. Query strings can be matched too, as in `shop?orderby=price`. Available in classic widgets and in block widgets.
 * New: The Widget Logic importer translates rules that check the current address, such as `strpos( $_SERVER['REQUEST_URI'], '/shop/' ) !== false`, `str_contains()`, "starts with" checks and exact comparisons, together with their negated forms. They become URL rules instead of asking you to decide.

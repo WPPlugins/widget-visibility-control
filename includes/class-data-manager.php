@@ -201,6 +201,7 @@ class AyudaWP_WVC_Data_Manager {
 					if ( is_array( $entry ) && ! isset( $entry['_source'] ) ) {
 						$entry['_source'] = 'jetpack';
 					}
+					$entry                      = self::clean_legacy_url_patterns( $entry );
 					$conditions[ $wvc_full_id ] = $entry;
 					$migrated++;
 				}
@@ -216,6 +217,42 @@ class AyudaWP_WVC_Data_Manager {
 			'migrated' => $migrated,
 			'total'    => count( $conditions ),
 		);
+	}
+
+	/**
+	 * Clean the URL patterns of a conditions entry read from legacy data.
+	 *
+	 * Jetpack Widget Visibility never had a URL rule, so in practice this only
+	 * reaches data written by hand or by an older copy of this plugin. Nothing
+	 * cleaned those patterns on the way in, and the evaluator normalizes a
+	 * pattern but does not strip markup from it.
+	 *
+	 * @since 1.5.1
+	 * @param array $entry Conditions entry, in the stored shape.
+	 * @return array The same entry with its URL patterns cleaned.
+	 */
+	private static function clean_legacy_url_patterns( $entry ) {
+		if ( ! is_array( $entry ) || empty( $entry['rules'] ) || ! is_array( $entry['rules'] ) ) {
+			return $entry;
+		}
+
+		if ( ! method_exists( 'AyudaWP_Widget_Conditions', 'sanitize_url_pattern' ) ) {
+			return $entry;
+		}
+
+		foreach ( $entry['rules'] as $wvc_index => $wvc_rule ) {
+			if ( ! is_array( $wvc_rule ) || ! isset( $wvc_rule['major'] ) || 'url' !== $wvc_rule['major'] ) {
+				continue;
+			}
+
+			if ( ! isset( $wvc_rule['minor'] ) || ! is_string( $wvc_rule['minor'] ) ) {
+				continue;
+			}
+
+			$entry['rules'][ $wvc_index ]['minor'] = AyudaWP_Widget_Conditions::sanitize_url_pattern( $wvc_rule['minor'] );
+		}
+
+		return $entry;
 	}
 
 	/**
