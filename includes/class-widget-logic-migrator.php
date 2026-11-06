@@ -318,6 +318,10 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 							'match_all' => $parse['match_all'],
 							'_source'   => 'widget-logic',
 						);
+						// wp_is_mobile() comes as devices to hide on (1.6.0).
+						if ( ! empty( $parse['hide_devices'] ) ) {
+							$conditions['hide_devices'] = AyudaWP_Widget_Conditions::sanitize_hidden_devices( $parse['hide_devices'] );
+						}
 						if ( AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions ) ) {
 							$summary['imported']++;
 						} else {

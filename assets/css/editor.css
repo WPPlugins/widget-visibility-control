@@ -123,6 +123,34 @@
 }
 
 /* ==========================================================================
+   Devices Section - Block Editor (1.6.0)
+   ========================================================================== */
+
+.wvc-devices {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid #dcdcde;
+}
+
+.wvc-devices-header {
+	font-weight: 600;
+	font-size: 11px;
+	text-transform: uppercase;
+	color: #1e1e1e;
+	margin-bottom: 12px;
+}
+
+.wvc-devices .wvc-devices-option {
+	margin-bottom: 8px;
+}
+
+.wvc-devices-help {
+	margin: 8px 0 0;
+	font-size: 12px;
+	color: #757575;
+}
+
+/* ==========================================================================
    Schedule Section - Block Editor
    ========================================================================== */
 

@@ -1,14 +1,14 @@
 === Widget Visibility Control ===
 Contributors: fernandot, ayudawp
 Tags: widget logic, widget options, widget visibility, conditional widgets, jetpack
-Requires at least: 5.8
+Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Lightweight conditional widget visibility. Show or hide widgets by page, URL, post type, category, user role, login status, and schedule.
+Lightweight conditional widget visibility. Show or hide widgets by page, URL, post type, category, user role, login status, device and schedule.
 
 == Description ==
 
@@ -30,6 +30,7 @@ This plugin gives you control over where your widgets appear:
 * **Author pages** - Control visibility on author archive pages
 * **Date archives** - Target daily, monthly, or yearly archives
 * **Post type support** - Works with custom post types and their archives
+* **Device targeting** - Hide a widget on mobile, tablet or desktop, by screen width. Works with page caches
 * **Time scheduling** - Schedule widgets to appear only during specific date and time ranges. Perfect for promotional banners, seasonal offers, holiday announcements, flash sales, event countdowns, and time-limited content
 * **JSON export and restore** - Download all your visibility rules as a file and load them back when you need them, merging into the current setup or replacing it
 
@@ -125,7 +126,7 @@ In two different places, depending on the widget:
 * **A block** (Paragraph, Categories, Image...): in the **Visibility** panel of the right sidebar.
 * **A classic widget** shown as a legacy widget: in a **Visibility** button at the **bottom of the widget itself**, under its own fields. Not in the right sidebar.
 
-If the right sidebar of a classic widget says so and you still see no button, check whether Jetpack Widget Visibility is active, because then Jetpack provides the controls and this plugin stands aside.
+The right sidebar of a classic widget points there too. If you still see no button, check whether Jetpack Widget Visibility is active, because then Jetpack provides the controls and this plugin stands aside.
 
 = Does this work with the block-based widget editor? =
 
@@ -206,7 +207,9 @@ Lists of values are supported too, in both notations: is_page( array( 1, 2, 3 ) 
 
 Checks on the current address are translated into URL rules: `strpos()`, `stripos()` or `str_contains()` on `$_SERVER['REQUEST_URI']` for "the address contains", `strpos( ... ) === 0` or `str_starts_with()` for "the address starts with", and `$_SERVER['REQUEST_URI'] == '/some/path/'` for an exact address. Their negated forms are imported as "hide" rules.
 
-Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, wp_is_mobile, regular expressions, code reading post meta or any variable other than `$_SERVER['REQUEST_URI']`, and custom functions. For those the importer tells you why and asks what to do with that widget.
+`wp_is_mobile()`, alone or joined with AND, becomes "hidden on desktop", and its negation "hidden on mobile and tablet". It is not the same test: Widget Logic asked the browser, this plugin looks at the screen width.
+
+Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, `wp_is_mobile()` inside an OR, regular expressions, code reading post meta or any variable other than `$_SERVER['REQUEST_URI']`, and custom functions. For those the importer tells you why and asks what to do with that widget.
 
 = How does the URL rule work? =
 
@@ -225,6 +228,17 @@ To look at the query string, write it after a `?`: `shop?orderby=price` matches 
 
 Two things worth knowing. If your site uses a page cache, rules that depend on tracking parameters may not vary, because many caches serve the same stored page whatever the utm_ values are. And a URL rule only looks at the address: to show a widget to certain people, use the User, Role or Capability rules instead.
 
+= Can I hide a widget on mobile, tablet or desktop? =
+
+Yes. Tick **Mobile**, **Tablet** or **Desktop** under **Hide on devices**, in the widget's Visibility panel.
+
+* It goes by screen width, with the widths WordPress uses for blocks and for its previews: mobile up to 480px, tablet up to 782px. If your theme sets other widths in its theme.json, it follows them.
+* It adds up with the rules: "front page" plus hidden on desktop means the front page, on mobile and tablet only.
+* It works with page caches, because the browser does the hiding.
+* The widget is still in the page HTML, so do not use it for anything private. Hidden on all three, it is not sent at all.
+
+Developers can change the widths with the `ayudawp_wvc_device_breakpoints` filter.
+
 = Will my Widget Logic data be deleted after import? =
 
 No. The original Widget Logic data stays in the database so you can roll back if needed. From Appearance > Widget Visibility > Import / Export you can delete it later with "Remove Widget Logic data".
@@ -236,6 +250,15 @@ Yes, both. In Appearance > Widget Visibility > Import / Export, the Export secti
 When restoring you choose what happens to what is already there: **Merge** only touches the widgets present in the file and leaves the rest alone, while **Replace** clears every current rule first so the site ends up exactly as the file describes.
 
 Rules are matched to widgets by their identifier (`text-3`, `categories-2`...), so a restore lands correctly on the same site or on a copy of it. On a different site the identifiers may belong to other widgets, so check the result. Anything the file contains that this version does not understand is skipped and reported, never imported half-way.
+
+= What is the "Rules without a widget" list? =
+
+It is in Appearance > Widget Visibility > Import / Export. It lists rules saved for widgets that no longer exist:
+
+* widgets deleted after they got rules
+* rules that earlier versions saved under the wrong widget from the block-based widgets screen
+
+They do nothing. Tick the ones you want gone and delete them.
 
 = Can I import my rules from Widget Options? =
 
@@ -251,38 +274,23 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
-= 1.5.1 =
-Fixes the visibility controls being left on blocks while Jetpack is in charge of them, and several small fixes in how visibility rules are stored and evaluated.
+= 1.6.0 =
+Hide widgets on mobile, tablet or desktop. Fixes the rules of a classic widget edited in the block widgets screen being saved on another widget. Requires WordPress 6.2.
 
-* Improved: The visibility rules of a widget are no longer included in the widget form that the REST API returns to someone who cannot edit widgets. On a site whose widget area is registered as visible in the REST API, WordPress answers that request without asking for any permission.
-* Improved: A rule using a capability that WordPress only answers about a specific item, such as edit_post, no longer writes a notice to the debug log. That rule never matched before either, so nothing changes in what visitors see.
-* Improved: Visibility rules are stored under the id of the widget WordPress is saving, instead of the one reported by the form.
-* Improved: Two rules that could not be encoded no longer share one cached result within the same request.
-* Improved: Importing rules in Jetpack format now cleans the URL patterns it finds, as the plugin already did with its own.
-* Improved: The visibility panel is also added to the widget form that the REST API returns for a widget that is already saved, which external clients of the API read.
-* Fix: While the Jetpack Widget Visibility module is active this plugin stands aside, as the FAQ has always said, and now it does so in the block editor too. Until this version the block panel stayed on while the one for classic widgets was switched off, so a site ended up with controls on blocks and none on classic widgets, writing to a place Jetpack does not read. Rules already saved keep being applied either way.
-
-= 1.5.0 =
-Adds a URL rule with * as a wildcard, and the Widget Logic importer now translates rules that check the URL. Security fix: the rules of classic widgets could be skipped by some requests. Also fixes saving in the block-based widgets screen and in the Customizer.
-
-* New: "URL" rule type — show or hide a widget by the address of the page. Type a path or paste a full URL, and use `*` as a wildcard: `shop/*` covers /shop/ and everything below it, and `*sale*` any address with that word in it. Query strings can be matched too, as in `shop?orderby=price`. Available in classic widgets and in block widgets.
-* New: The Widget Logic importer translates rules that check the current address, such as `strpos( $_SERVER['REQUEST_URI'], '/shop/' ) !== false`, `str_contains()`, "starts with" checks and exact comparisons, together with their negated forms. They become URL rules instead of asking you to decide.
-* Improved: The rule row in classic widgets has been laid out again. The dropdown arrow no longer sits under the "or" label and the delete button, and a long page or term name is cut short instead of spilling out of the box, which was most visible in narrow panels.
-* Improved: The classic widgets script no longer asks WordPress to load jQuery UI, which it never used.
-* Fix: Visibility rules of classic widgets could be bypassed. A request carrying certain parameters was answered with every widget in the page, whatever its rules said, including widgets meant only for logged-in users or for a role. The rules are now applied to every front-end request. Rules set on blocks were not affected.
-* Fix: In the block-based widgets screen, saving one widget area could move the legacy widgets of the other areas to Inactive widgets when their rules were not met at that moment, and an area holding such widgets could fail to save with an error. The list of widgets is no longer filtered outside front-end pages.
-* Fix: With the classic widgets interface, rules changed in the Customizer were not saved: it reported the changes as published and kept the old rules. They are now previewed while you edit and saved when you publish.
-* Fix: In classic widgets, a rule without a value (Always, or a row left unfinished) placed above other rules made the rules below it lose their value when saving, so the widget could stop showing without warning.
-* Fix: In classic widgets, the "Include children" option was lost on saving if a rule had been added or removed in that widget since its settings were opened.
-* Fix: On PHP 8, a block whose visibility rules were not well formed, for instance after hand-editing its markup, caused a fatal error on every page that showed it. Rules that are not well formed are now ignored.
-* Fix: In right-to-left languages the visibility panel of classic widgets was loading without most of its styles.
+* New: Hide a widget or a block on mobile, tablet or desktop, with three checkboxes in its Visibility panel. It goes by screen width, with the widths WordPress uses (mobile up to 480px, tablet up to 782px, or the ones your theme sets; adjustable with the `ayudawp_wvc_device_breakpoints` filter), so it works with page caches. It adds up with the other rules, and the widget is still in the page and only hidden from view, except when it is hidden on all three: then it is not sent at all.
+* New: The Widget Logic importer translates `wp_is_mobile()`, alone or joined with AND, as hidden on desktop, and its negation as hidden on mobile and tablet. It is not the same test, and the importer says so: Widget Logic asked the browser, this plugin looks at the screen width.
+* New: The Import / Export tab lists the rules saved for widgets that no longer exist, either deleted or affected by the fix below, and lets you delete them.
+* Improved: When a classic widget is selected in the block-based widgets screen, the right sidebar says where its visibility rules are: in the widget itself, at the end of its settings.
+* Improved: WordPress 6.2 or later is now required.
+* Fix: In the block-based widgets screen, the rules of a classic widget could be saved on another widget. The screen numbers classic widgets by their position on the page and the plugin saved with that number, so as soon as a widget of another type sat in between, editing one widget could overwrite or delete the rules of another one that nobody touched. Rules are now saved on the widget being edited. Rules already overwritten cannot be recovered: check the rules of the widgets you edited in that screen.
+* Fix: In the Customizer with block-based widgets, the rules of a classic widget were saved as soon as they changed, without waiting for Publish, and under the wrong widget for the same reason. They are now shown in the widget's own panel and saved when you publish.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/widget-visibility-control/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.5.1 =
-Fixes the visibility controls being left on blocks while Jetpack is in charge of them, and several small fixes in how visibility rules are stored and evaluated.
+= 1.6.0 =
+Hide widgets on mobile, tablet or desktop. Fixes the rules of a classic widget edited in the block widgets screen being saved on another widget. Requires WordPress 6.2.
 
 == Support ==
 

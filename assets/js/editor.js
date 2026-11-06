@@ -31,6 +31,7 @@
 	var TextControl = wp.components.TextControl;
 	var Button = wp.components.Button;
 	var ToggleControl = wp.components.ToggleControl;
+	var CheckboxControl = wp.components.CheckboxControl;
 	var BaseControl = wp.components.BaseControl;
 	var PanelBody = wp.components.PanelBody;
 	var createHigherOrderComponent = wp.compose.createHigherOrderComponent;
@@ -351,6 +352,38 @@
 		}, conditions );
 	}
 
+	// Devices a block can be hidden on, in the order they are shown and stored.
+	var DEVICES = [ 'mobile', 'tablet', 'desktop' ];
+
+	// The devices the conditions hide the block on: only the known ones, each once.
+	function getHiddenDevices( conditions ) {
+		var list = conditions && Array.isArray( conditions.hide_devices ) ? conditions.hide_devices : [];
+		return DEVICES.filter( function( device ) {
+			return list.indexOf( device ) !== -1;
+		} );
+	}
+
+	function DeviceControls( props ) {
+		var hidden = props.hidden;
+
+		return el( 'div', { className: 'wvc-devices' },
+			el( 'div', { className: 'wvc-devices-header' }, L.hide_on_devices ),
+			DEVICES.map( function( device ) {
+				return el( CheckboxControl, {
+					key: device,
+					className: 'wvc-devices-option',
+					label: L[ device ],
+					checked: hidden.indexOf( device ) !== -1,
+					onChange: function( checked ) {
+						props.onToggle( device, checked );
+					},
+					__nextHasNoMarginBottom: true
+				} );
+			} ),
+			el( 'p', { className: 'wvc-devices-help' }, L.devices_help )
+		);
+	}
+
 	function getDefaultSchedule( schedule ) {
 		return Object.assign( {
 			enabled: false,
@@ -542,6 +575,10 @@
 				return getDefaultSchedule( conditions.schedule );
 			}, [ conditions ] );
 
+			var hiddenDevices = useMemo( function() {
+				return getHiddenDevices( conditions );
+			}, [ conditions ] );
+
 			var isTopLevelWidgetBlock = useSelect( function( select ) {
 				var blockEditor = select( 'core/block-editor' );
 				var parents = blockEditor.getBlockParents( clientId, true );
@@ -625,6 +662,28 @@
 				} );
 			}, [ setAttributes, conditions ] );
 
+			// No list, or an empty one, is "shown everywhere", so the key is left
+			// out of the block's markup when nothing is ticked.
+			var toggleDevice = useCallback( function( device, checked ) {
+				var next = DEVICES.filter( function( d ) {
+					return d === device ? checked : hiddenDevices.indexOf( d ) !== -1;
+				} );
+				var updated = Object.assign( {}, getDefaultConditions( conditions ) );
+
+				if ( next.length ) {
+					updated.hide_devices = next;
+				} else {
+					delete updated.hide_devices;
+				}
+
+				setAttributes( { conditions: updated } );
+			}, [ setAttributes, conditions, hiddenDevices ] );
+
+			var deviceControls = el( DeviceControls, {
+				hidden: hiddenDevices,
+				onToggle: toggleDevice
+			} );
+
 			var mainRender = null;
 
 			if ( rules.length === 0 ) {
@@ -642,7 +701,8 @@
 					el( ScheduleControls, {
 						schedule: schedule,
 						onChange: setSchedule
-					} )
+					} ),
+					deviceControls
 				);
 			} else {
 				var rulesElements = rules.map( function( rule, i ) {
@@ -688,12 +748,26 @@
 					el( ScheduleControls, {
 						schedule: schedule,
 						onChange: setSchedule
-					} )
+					} ),
+					deviceControls
 				);
 			}
 
+			// A legacy widget keeps its rules in its own form, with a Visibility
+			// button at the end, and that form only shows while the block is
+			// selected. People look for them here, so the side panel says where
+			// they are (1.6.0). Only for widgets with a form: one registered with
+			// the old function API has no idBase and gets no panel from this plugin.
+			var isLegacyWidgetWithForm = 'core/legacy-widget' === name && !! attributes.idBase;
+
 			return el( Fragment, {},
 				el( BlockEdit, props ),
+				isSelected && isLegacyWidgetWithForm &&
+					el( InspectorControls, {},
+						el( PanelBody, { title: L.visibility, initialOpen: true },
+							el( 'p', null, L.legacy_widget_help )
+						)
+					),
 				isSelected && isTopLevelWidgetBlock && blockHasVisibilitySettings( name ) &&
 					el( InspectorControls, {},
 						el( PanelBody, { title: L.visibility, initialOpen: true },

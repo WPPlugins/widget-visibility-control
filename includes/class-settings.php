@@ -31,6 +31,7 @@ class AyudaWP_WVC_Settings {
 		add_action( 'wp_ajax_ayudawp_wvc_clean_wl', array( __CLASS__, 'ajax_clean_wl' ) );
 		add_action( 'admin_post_ayudawp_wvc_export', array( __CLASS__, 'handle_export' ) );
 		add_action( 'admin_post_ayudawp_wvc_import_json', array( __CLASS__, 'handle_import_json' ) );
+		add_action( 'admin_post_ayudawp_wvc_clean_orphans', array( __CLASS__, 'handle_clean_orphans' ) );
 	}
 
 	/**
@@ -355,6 +356,7 @@ class AyudaWP_WVC_Settings {
 	 */
 	private static function render_tab_import_export() {
 		self::render_json_import_notice();
+		self::render_orphans_notice();
 
 		// Success notice after applying a Widget Logic import. The redirect issued by the
 		// wizard handler signs the counters, so the nonce is verified on its own before
@@ -393,6 +395,7 @@ class AyudaWP_WVC_Settings {
 			// Export goes first: once the imports are done they stop being useful,
 			// while exporting stays relevant for backups and staging to production.
 			self::render_export_card();
+			self::render_orphans_card();
 			?>
 
 			<div class="card ayudawp-wvc-card" id="jetpack">
@@ -692,6 +695,183 @@ class AyudaWP_WVC_Settings {
 	}
 
 	/**
+	 * Card listing the rules saved for widgets that do not exist (1.6.0).
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return void
+	 */
+	private static function render_orphans_card() {
+		$orphans = AyudaWP_WVC_Data_Manager::find_orphan_conditions();
+		$total   = count( $orphans );
+		?>
+		<div class="card ayudawp-wvc-card" id="orphans">
+			<h2 class="ayudawp-wvc-card-toggle" data-card="orphans">
+				<?php esc_html_e( 'Rules without a widget', 'widget-visibility-control' ); ?>
+			</h2>
+			<div class="ayudawp-wvc-card-body">
+				<p><?php esc_html_e( 'Rules saved for widgets that no longer exist: widgets deleted after they got rules, or rules that an earlier version of this plugin saved under the wrong widget from the block widget editor. They do nothing, and you can delete them.', 'widget-visibility-control' ); ?></p>
+
+				<?php if ( 0 === $total ) : ?>
+					<p class="ayudawp-wvc-last-import">
+						<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+						<?php esc_html_e( 'There are no rules left without a widget.', 'widget-visibility-control' ); ?>
+					</p>
+				<?php else : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+						<input type="hidden" name="action" value="ayudawp_wvc_clean_orphans" />
+						<?php wp_nonce_field( 'ayudawp_wvc_clean_orphans' ); ?>
+						<fieldset>
+							<legend class="screen-reader-text"><?php esc_html_e( 'Rules to delete', 'widget-visibility-control' ); ?></legend>
+							<?php foreach ( $orphans as $widget_id => $conditions ) : ?>
+								<p>
+									<label>
+										<input type="checkbox" name="ayudawp_wvc_orphans[]" value="<?php echo esc_attr( $widget_id ); ?>" checked="checked" />
+										<code><?php echo esc_html( $widget_id ); ?></code>
+										&mdash; <?php echo esc_html( self::describe_stored_conditions( $conditions ) ); ?>
+									</label>
+								</p>
+							<?php endforeach; ?>
+						</fieldset>
+						<p>
+							<button type="submit" class="button">
+								<?php esc_html_e( 'Delete selected rules', 'widget-visibility-control' ); ?>
+							</button>
+						</p>
+					</form>
+				<?php endif; ?>
+
+				<p class="description">
+					<?php esc_html_e( 'If a widget lost its rules or got the rules of another widget, that cannot be detected here: check the rules of the widgets you edited in the block widget editor. Download a backup with Export before deleting.', 'widget-visibility-control' ); ?>
+				</p>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * One-line description of stored conditions, for the list of rules without a widget.
+	 *
+	 * Stored entries can be malformed, so only the rules the evaluator would
+	 * use are described.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param mixed $conditions Stored conditions.
+	 * @return string
+	 */
+	private static function describe_stored_conditions( $conditions ) {
+		if ( ! is_array( $conditions ) ) {
+			return __( 'unreadable entry', 'widget-visibility-control' );
+		}
+
+		$rules = array();
+		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
+			foreach ( $conditions['rules'] as $rule ) {
+				if ( is_array( $rule ) && isset( $rule['major'] ) && is_string( $rule['major'] ) && isset( $rule['minor'] ) && is_scalar( $rule['minor'] ) ) {
+					$rules[] = array(
+						'major' => $rule['major'],
+						'minor' => (string) $rule['minor'],
+					);
+				}
+			}
+		}
+
+		$description = self::describe_rules(
+			array(
+				'action'       => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
+				'match_all'    => ( isset( $conditions['match_all'] ) && '1' === (string) $conditions['match_all'] ) ? '1' : '0',
+				'rules'        => $rules,
+				'hide_devices' => isset( $conditions['hide_devices'] ) ? $conditions['hide_devices'] : array(),
+			),
+			false
+		);
+
+		if ( ! empty( $conditions['schedule']['action'] ) ) {
+			$schedule_text = __( 'with a time schedule', 'widget-visibility-control' );
+			$description   = '' === $description ? $schedule_text : $description . ' · ' . $schedule_text;
+		}
+
+		return '' === $description ? __( 'no rules', 'widget-visibility-control' ) : $description;
+	}
+
+	/**
+	 * Result notice after deleting rules without a widget.
+	 *
+	 * The redirect is signed, so the nonce is verified on its own before the
+	 * count is read.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return void
+	 */
+	private static function render_orphans_notice() {
+		$nonce = isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '';
+		if ( '' === $nonce || ! wp_verify_nonce( $nonce, 'ayudawp_wvc_orphans_result' ) ) {
+			return;
+		}
+
+		$deleted = isset( $_GET['wvc_orphans_deleted'] ) ? absint( wp_unslash( $_GET['wvc_orphans_deleted'] ) ) : 0;
+		?>
+		<div class="notice notice-success is-dismissible">
+			<p>
+				<?php
+				printf(
+					/* translators: %d: number of widgets whose rules were deleted. */
+					esc_html( _n( 'Deleted the rules of %d widget that no longer exists.', 'Deleted the rules of %d widgets that no longer exist.', $deleted, 'widget-visibility-control' ) ),
+					(int) $deleted
+				);
+				?>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Delete the rules the person chose from the list of rules without a widget.
+	 *
+	 * Only entries that are still orphans when the request arrives are
+	 * deleted (AyudaWP_WVC_Data_Manager::delete_orphan_conditions()), so the
+	 * posted IDs choose among them and cannot reach any other widget.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return void
+	 */
+	public static function handle_clean_orphans() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die(
+				esc_html__( 'You are not allowed to delete visibility rules.', 'widget-visibility-control' ),
+				esc_html__( 'Permission denied', 'widget-visibility-control' ),
+				array( 'response' => 403 )
+			);
+		}
+
+		check_admin_referer( 'ayudawp_wvc_clean_orphans' );
+
+		$widget_ids = array();
+		if ( isset( $_POST['ayudawp_wvc_orphans'] ) && is_array( $_POST['ayudawp_wvc_orphans'] ) ) {
+			$widget_ids = array_map( 'sanitize_text_field', wp_unslash( $_POST['ayudawp_wvc_orphans'] ) );
+		}
+
+		$deleted = AyudaWP_WVC_Data_Manager::delete_orphan_conditions( $widget_ids );
+
+		$redirect  = add_query_arg(
+			array(
+				'page'                => 'widget-visibility-control',
+				'tab'                 => 'import-export',
+				'_wpnonce'            => wp_create_nonce( 'ayudawp_wvc_orphans_result' ),
+				'wvc_orphans_deleted' => (int) $deleted,
+			),
+			admin_url( 'themes.php' )
+		);
+		$redirect .= '#orphans';
+
+		wp_safe_redirect( $redirect );
+		exit;
+	}
+
+	/**
 	 * Handle the export request and stream the JSON file to the browser.
 	 *
 	 * @since 1.4.0
@@ -837,8 +1017,16 @@ class AyudaWP_WVC_Settings {
 			}
 		}
 
-		// An entry with neither rules nor schedule would be dropped on save.
-		if ( empty( $clean['rules'] ) && empty( $clean['schedule']['action'] ) ) {
+		// Devices to hide on (1.6.0): only the known names, each once.
+		if ( isset( $entry['hide_devices'] ) ) {
+			$hidden_devices = AyudaWP_Widget_Conditions::sanitize_hidden_devices( $entry['hide_devices'] );
+			if ( array() !== $hidden_devices ) {
+				$clean['hide_devices'] = $hidden_devices;
+			}
+		}
+
+		// An entry with no rules, no schedule and no devices would be dropped on save.
+		if ( ! AyudaWP_Widget_Conditions::has_conditions( $clean ) ) {
 			return null;
 		}
 
@@ -1204,10 +1392,12 @@ class AyudaWP_WVC_Settings {
 	/**
 	 * Build a one-line human description of the parsed rules.
 	 *
-	 * @param array $parse Parser result.
+	 * @param array $parse             Parser result, or stored conditions with the same keys.
+	 * @param bool  $from_widget_logic Whether the rules come from Widget Logic, which changes
+	 *                                 how the devices are explained. Since 1.6.0.
 	 * @return string
 	 */
-	private static function describe_rules( $parse ) {
+	private static function describe_rules( $parse, $from_widget_logic = true ) {
 		$action_label = 'show' === $parse['action']
 			? __( 'Show if', 'widget-visibility-control' )
 			: __( 'Hide if', 'widget-visibility-control' );
@@ -1221,7 +1411,35 @@ class AyudaWP_WVC_Settings {
 			$pieces[] = self::describe_rule( $rule );
 		}
 
-		return $action_label . ': ' . implode( ' ' . $connector_label . ' ', $pieces );
+		$description = empty( $pieces ) ? '' : $action_label . ': ' . implode( ' ' . $connector_label . ' ', $pieces );
+
+		// Devices to hide on, from wp_is_mobile() (1.6.0). It is not the same
+		// test, and the person importing has to know: Widget Logic asked the
+		// browser, this plugin looks at the width of the screen.
+		$hidden_devices = AyudaWP_Widget_Conditions::hidden_devices( $parse );
+		if ( array() !== $hidden_devices ) {
+			$labels = AyudaWP_Widget_Conditions::device_labels();
+			$names  = array();
+			foreach ( $hidden_devices as $device ) {
+				$names[] = $labels[ $device ];
+			}
+
+			$devices_text = $from_widget_logic
+				? sprintf(
+					/* translators: %s: comma-separated list of devices, such as "Mobile, Tablet". */
+					__( 'Hidden on: %s (by screen width; Widget Logic checked the browser instead)', 'widget-visibility-control' ),
+					implode( ', ', $names )
+				)
+				: sprintf(
+					/* translators: %s: comma-separated list of devices, such as "Mobile, Tablet". */
+					__( 'Hidden on: %s', 'widget-visibility-control' ),
+					implode( ', ', $names )
+				);
+
+			$description = '' === $description ? $devices_text : $description . ' · ' . $devices_text;
+		}
+
+		return $description;
 	}
 
 	/**

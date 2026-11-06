@@ -26,16 +26,65 @@ class AyudaWP_Widget_Conditions {
 
 	/**
 	 * Key that carries a widget's rules inside its instance while they are
-	 * being edited in the Customizer.
+	 * being edited somewhere the widget's id cannot be trusted or nothing may be
+	 * stored yet.
 	 *
 	 * The Customizer only lets a widget update write the widget's own option,
 	 * and nothing reaches the database until the changes are published. Rules
 	 * therefore travel with the instance, under this key, and are moved to the
 	 * plugin's own option on publish. See absorb_pending_conditions().
 	 *
+	 * Since 1.6.0 the legacy widget block works the same way: see
+	 * $widget_id_untrusted. Its rules are put in the instance it receives
+	 * (rest_prepare_widget()), edited there, and stored under the real id when
+	 * the widget is saved (widget_update()).
+	 *
 	 * @since 1.5.0
 	 */
 	const PENDING_KEY = 'ayudawp_wvc_conditions';
+
+	/**
+	 * Whether this request edits a widget under an id that is not its own.
+	 *
+	 * The legacy widget block numbers its forms by position on the page, with
+	 * one counter for every widget type (wp-includes/js/dist/widgets.js:546 and
+	 * :309 in WordPress 7.1.4), and sends that number to
+	 * POST /wp/v2/widget-types/<base>/encode. Core then does
+	 * `$widget_object->_set( (int) $request['number'] )`
+	 * (class-wp-rest-widget-types-controller.php:484), so during that
+	 * request `$widget->id` is `<base>-<position>`. Up to 1.5.1 the rules were
+	 * read and stored under it: one widget of another type in between shifted
+	 * every widget after it, and editing one overwrote or deleted the rules of
+	 * another (recursos/hallazgo-id-falso-widget-heredado-2026-10-22.md).
+	 *
+	 * The real id does not exist in that request at all, so nothing is read or
+	 * stored by id there: the rules travel in the instance, as in the
+	 * Customizer. Decided by the route in init(), which says what core code
+	 * runs, and never by the values: a check such as "does a widget with that
+	 * number exist" fails exactly when the fake number lands on a real widget.
+	 *
+	 * @since 1.6.0
+	 * @var bool
+	 */
+	private static $widget_id_untrusted = false;
+
+	/**
+	 * The devices a widget can be hidden on, in the order they are shown.
+	 *
+	 * Stored as the list of devices the widget is hidden on, under the
+	 * `hide_devices` key of its conditions: no key, or an empty list, is
+	 * "shown everywhere", so every widget saved before 1.6.0 keeps working.
+	 *
+	 * @since 1.6.0
+	 */
+	const DEVICES = array( 'mobile', 'tablet', 'desktop' );
+
+	/**
+	 * Name of the stylesheet handle that hides widgets by screen width.
+	 *
+	 * @since 1.6.0
+	 */
+	const DEVICES_STYLE = 'ayudawp-wvc-devices';
 
 	/**
 	 * Initialize the widget conditions.
@@ -60,6 +109,11 @@ class AyudaWP_Widget_Conditions {
 			add_filter( 'widget_display_callback', array( __CLASS__, 'filter_widget' ), 10, 3 );
 			add_filter( 'sidebars_widgets', array( __CLASS__, 'sidebars_widgets' ) );
 			add_action( 'template_redirect', array( __CLASS__, 'template_redirect' ) );
+
+			// Device visibility is decided by the browser, with classes on the
+			// widget's wrapper and a few lines of CSS (see device_css()).
+			add_filter( 'dynamic_sidebar_params', array( __CLASS__, 'add_device_classes' ) );
+			add_action( 'wp_enqueue_scripts', array( __CLASS__, 'maybe_enqueue_device_css' ) );
 		}
 
 		// Everything below only decides which editing hooks to add.
@@ -71,6 +125,18 @@ class AyudaWP_Widget_Conditions {
 
 		if ( $jetpack_wv_active && is_admin() ) {
 			add_action( 'admin_notices', array( __CLASS__, 'jetpack_in_charge_notice' ) );
+		}
+
+		// The rules a widget editor receives travel in the widget's instance
+		// (see $widget_id_untrusted). Registered above the early returns below:
+		// it only fires on responses of the widgets REST route, and without it
+		// the legacy widget block would show an empty panel.
+		if ( ! $jetpack_wv_active ) {
+			add_filter( 'rest_prepare_widget', array( __CLASS__, 'rest_prepare_widget' ), 10, 3 );
+
+			// The same for the Customizer with block widgets, which hands the
+			// block its instance through the setting and not through REST.
+			add_filter( 'widget_customizer_setting_args', array( __CLASS__, 'customizer_setting_args' ), 10, 2 );
 		}
 
 		// Skip legacy widget preview in block editor.
@@ -118,17 +184,29 @@ class AyudaWP_Widget_Conditions {
 			} else {
 				$current_url = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
 
-				if ( 1 === preg_match( '|/widget-types/.*/encode|', $current_url ) ) {
+				// The REST route as the server will match it, also with plain
+				// permalinks (`?rest_route=`) and with another REST prefix. Up to
+				// 1.5.1 these checks looked for `/wp-json/` in the address, and on
+				// those sites a batch save of the block widgets screen hooked
+				// nothing (measured 6 Nov 2026).
+				$rest_route = self::requested_rest_route();
+
+				if ( 1 === preg_match( '#^/wp/v2/widget-types/[^/]+/encode/?$#', $rest_route ) ) {
 					$add_html_to_form      = true;
 					$handle_widget_updates = true;
+
+					// The widget number in this request is chosen by the client and
+					// is a position on the page, not the widget's own. Nothing is
+					// read or stored by id here (see $widget_id_untrusted).
+					self::$widget_id_untrusted = true;
 				}
 
-				if ( strpos( $current_url, '/wp-json/batch/v1' ) !== false || 1 === preg_match( '/^\/wp\/v2\/sites\/\d+\/batch\/v1/', $current_url ) ) {
+				if ( 1 === preg_match( '#^/batch/v1/?$#', $rest_route ) || 1 === preg_match( '/^\/wp\/v2\/sites\/\d+\/batch\/v1/', $current_url ) ) {
 					$handle_widget_updates = true;
 					$add_html_to_form      = true;
 				}
 
-				if ( strpos( $current_url, '/wp/v2/widgets' ) !== false ) {
+				if ( 1 === preg_match( '#^/wp/v2/widgets(/|$)#', $rest_route ) ) {
 					// The legacy widget block asks for the form of a widget that is
 					// already saved with GET /wp/v2/widgets/<id>, and only a widget
 					// just inserted goes through the encode route above
@@ -634,12 +712,14 @@ class AyudaWP_Widget_Conditions {
 		// Get widget ID (e.g., 'categories-2').
 		$widget_id = $widget->id;
 
-		// Rules changed in the Customizer and not published yet come first: they
-		// are what the user is editing.
+		// Rules carried in the instance come first: they are what the user is
+		// editing, in the Customizer or in the legacy widget block.
 		$conditions = self::get_pending_conditions( $instance );
 
-		// Then our own storage.
-		if ( null === $conditions && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+		// Then our own storage, but only under an id that is the widget's own.
+		// In the legacy widget block the id is a position on the page, and the
+		// rules stored under it belong to another widget, or to none.
+		if ( null === $conditions && ! self::$widget_id_untrusted && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
 			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 		}
 
@@ -680,8 +760,10 @@ class AyudaWP_Widget_Conditions {
 		?>
 		<div class="widget-conditional <?php echo esc_attr( $hide_class . ' ' . $conjunction_class ); ?>">
 			<input type="hidden" name="widget-conditions-visible" value="<?php echo esc_attr( $visible_value ); ?>" />
-			<input type="hidden" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[widget_id]' ) ); ?>" value="<?php echo esc_attr( $widget_id ); ?>" />
-			
+			<?php if ( ! self::$widget_id_untrusted ) : // That id would be a position on the page: see $widget_id_untrusted. ?>
+				<input type="hidden" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[widget_id]' ) ); ?>" value="<?php echo esc_attr( $widget_id ); ?>" />
+			<?php endif; ?>
+
 			<?php if ( ! isset( $_POST['widget-conditions-visible'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state: decides whether to print the Visibility button. ?>
 				<a href="#" class="button display-options"><?php esc_html_e( 'Visibility', 'widget-visibility-control' ); ?></a>
 			<?php endif; ?>
@@ -914,9 +996,51 @@ class AyudaWP_Widget_Conditions {
 						</div>
 					</div>
 				</div>
+
+				<?php
+				$hidden_devices = self::hidden_devices( $conditions );
+				$breakpoints    = self::device_breakpoints();
+				?>
+				<div class="conditions-devices">
+					<div class="devices-header"><?php esc_html_e( 'Hide on devices', 'widget-visibility-control' ); ?></div>
+					<div class="devices-options">
+						<?php foreach ( self::device_labels() as $device => $device_label ) : ?>
+							<label class="devices-option">
+								<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[hide_devices][]' ) ); ?>" value="<?php echo esc_attr( $device ); ?>" <?php checked( in_array( $device, $hidden_devices, true ) ); ?> />
+								<?php echo esc_html( $device_label ); ?>
+							</label>
+						<?php endforeach; ?>
+					</div>
+					<p class="description devices-help">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: 1: last screen width counted as mobile, such as 480px; 2: last screen width counted as tablet, such as 782px. */
+								__( 'By screen width, the same as WordPress: mobile up to %1$s, tablet up to %2$s. The widget is still in the page and only hidden from view, so do not use this for anything private.', 'widget-visibility-control' ),
+								$breakpoints['mobile'],
+								$breakpoints['tablet']
+							)
+						);
+						?>
+					</p>
+				</div>
 			</div>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Translated names of the devices, keyed by the stored name.
+	 *
+	 * @since 1.6.0
+	 * @return string[]
+	 */
+	public static function device_labels() {
+		return array(
+			'mobile'  => __( 'Mobile', 'widget-visibility-control' ),
+			'tablet'  => __( 'Tablet', 'widget-visibility-control' ),
+			'desktop' => __( 'Desktop', 'widget-visibility-control' ),
+		);
 	}
 
 	/**
@@ -999,10 +1123,12 @@ class AyudaWP_Widget_Conditions {
 					$minor_rule = self::sanitize_url_pattern( $minor_raw );
 
 					// A URL rule without a pattern says nothing, so it is not stored.
-					// In the Customizer it is kept while it is being typed: every
-					// keystroke goes through here, and dropping the rule would make
-					// the form come back without it. It is dropped on publish.
-					if ( '' === $minor_rule && ! is_customize_preview() ) {
+					// Where rules travel in the instance (the Customizer, the legacy
+					// widget block) it is kept while it is being typed: every change
+					// goes through here, and dropping the rule would make the form
+					// come back without it. It is dropped when the rules are stored,
+					// by clean_pending_conditions().
+					if ( '' === $minor_rule && ! is_customize_preview() && ! self::$widget_id_untrusted ) {
 						continue;
 					}
 				} else {
@@ -1020,16 +1146,32 @@ class AyudaWP_Widget_Conditions {
 		// Process schedule data.
 		$conditions['schedule'] = self::process_schedule_data( $new_instance );
 
-		// Determine what we have.
-		$has_rules    = ! empty( $conditions['rules'] );
-		$has_schedule = ! empty( $conditions['schedule']['action'] );
+		// Devices to hide on: checkboxes, so a device that is not ticked sends
+		// nothing, and no list at all is "shown everywhere". Stored only when it
+		// says something.
+		$hidden_devices = self::sanitize_hidden_devices( isset( $new_instance['conditions']['hide_devices'] ) ? $new_instance['conditions']['hide_devices'] : array() );
+		if ( array() !== $hidden_devices ) {
+			$conditions['hide_devices'] = $hidden_devices;
+		}
 
-		// In the Customizer nothing is saved until the changes are published, and
-		// a widget update may only write the widget's own option: core answers
-		// `widget_setting_too_many_options` otherwise
-		// (wp-includes/class-wp-customize-widgets.php:1647). The rules stay in the
-		// instance and absorb_pending_conditions() stores them on publish.
-		if ( is_customize_preview() ) {
+		// Determine what we have. A widget may have only devices to hide on,
+		// and that has to be stored like rules or a schedule.
+		$has_any = self::has_conditions( $conditions );
+
+		// Two places where nothing is stored here and the rules stay in the
+		// instance:
+		//
+		// - The Customizer, where nothing is saved until the changes are
+		//   published and a widget update may only write the widget's own
+		//   option: core answers `widget_setting_too_many_options` otherwise
+		//   (wp-includes/class-wp-customize-widgets.php:1647).
+		//   absorb_pending_conditions() stores them on publish.
+		// - The legacy widget block's encode request, where the widget's id is a
+		//   position on the page (see $widget_id_untrusted). They are stored
+		//   when the block saves the widget, further down in this method.
+		$untrusted = self::$widget_id_untrusted;
+
+		if ( is_customize_preview() || $untrusted ) {
 			// A widget cancels its own update by returning false, and that stands:
 			// writing a key into it would turn it into an instance with nothing
 			// but the rules, and core would save that.
@@ -1037,13 +1179,26 @@ class AyudaWP_Widget_Conditions {
 				return $instance;
 			}
 
-			// No form came with this update. The Customizer also redraws a widget
-			// from the value of its setting alone (`sanitized_widget_setting`,
-			// wp-includes/class-wp-customize-widgets.php:1601), and then the
-			// instance itself arrives where the fields would be. "No fields" is
-			// not "no rules": the rules that value carried stay as they were.
-			if ( '' === $form_widget_id ) {
-				$carried = self::get_pending_conditions( $new_instance );
+			// Whether the panel's fields came with this update. In the Customizer
+			// that is told by the id field. In the legacy widget block there is
+			// no id field, because the id would be a position, so it is told by
+			// the panel's own fields, which all live under `conditions`.
+			$has_form = $untrusted
+				? ( isset( $new_instance['conditions'] ) && is_array( $new_instance['conditions'] ) )
+				: ( '' !== $form_widget_id );
+
+			// No form came with this update. "No fields" is not "no rules": the
+			// rules the instance carried stay as they were. Where they are:
+			//
+			// - The Customizer also redraws a widget from the value of its setting
+			//   alone (`sanitized_widget_setting`,
+			//   wp-includes/class-wp-customize-widgets.php:1601), and then the
+			//   instance itself arrives where the fields would be.
+			// - The legacy widget block sends the widget's own fields as the new
+			//   instance, and the instance it is editing as the old one
+			//   (class-wp-rest-widget-types-controller.php:488-512 in 7.1.4).
+			if ( ! $has_form ) {
+				$carried = self::get_pending_conditions( $untrusted ? $old_instance : $new_instance );
 
 				if ( null === $carried ) {
 					unset( $instance[ self::PENDING_KEY ] );
@@ -1056,10 +1211,13 @@ class AyudaWP_Widget_Conditions {
 
 			unset( $instance['conditions'] );
 
-			$has_stored  = class_exists( 'AyudaWP_WVC_Data_Manager' ) && null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
+			// What is stored is only asked for by id where the id is the widget's
+			// own. In the legacy widget block, the rules the widget had are the
+			// ones its instance carried, put there by rest_prepare_widget().
+			$has_stored  = ! $untrusted && class_exists( 'AyudaWP_WVC_Data_Manager' ) && null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 			$had_pending = is_array( $old_instance ) && array_key_exists( self::PENDING_KEY, $old_instance );
 
-			if ( $has_rules || $has_schedule ) {
+			if ( $has_any ) {
 				$instance[ self::PENDING_KEY ] = $conditions;
 			} elseif ( $has_stored || $had_pending ) {
 				// An empty set is kept on purpose: it is what says "remove the rules".
@@ -1069,6 +1227,40 @@ class AyudaWP_Widget_Conditions {
 			}
 
 			return $instance;
+		}
+
+		// The legacy widget block saving a widget: PUT /wp/v2/widgets/<id>, alone
+		// or in a batch, sends the instance it edited and none of the panel's
+		// fields, and core puts that instance where the fields would be
+		// (class-wp-rest-widgets-controller.php:598-603 in 7.1.4). Here the id is
+		// the widget's own, taken by core from the URL (:531-535) and set on the
+		// widget before this filter runs (WP_Widget::update_callback()), so this
+		// is where the rules the instance carried are stored.
+		if ( '' === $form_widget_id && '' !== $widget_id && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			$carried = self::get_pending_conditions( $new_instance );
+
+			if ( null !== $carried ) {
+				if ( is_array( $instance ) ) {
+					unset( $instance['conditions'], $instance[ self::PENDING_KEY ] );
+				}
+
+				// Rebuilt key by key, as on a Customizer publish: whoever can call
+				// the encode route can put anything in an instance and have core
+				// sign it, so nothing is copied as it came.
+				$carried = self::clean_pending_conditions( $carried );
+
+				AyudaWP_WVC_Data_Manager::clear_cache();
+
+				if ( self::has_conditions( $carried ) ) {
+					AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $carried );
+					do_action( 'ayudawp_wvc_conditions_save', $widget_id, $carried );
+				} elseif ( null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id ) ) {
+					AyudaWP_WVC_Data_Manager::delete_conditions( $widget_id );
+					do_action( 'ayudawp_wvc_conditions_delete', $widget_id );
+				}
+
+				return $instance;
+			}
 		}
 
 		// Save to our data manager. The gate is the form field, not the id: with
@@ -1083,7 +1275,7 @@ class AyudaWP_Widget_Conditions {
 			// Clear cache before saving to ensure fresh data.
 			AyudaWP_WVC_Data_Manager::clear_cache();
 
-			if ( $has_rules || $has_schedule ) {
+			if ( $has_any ) {
 				AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions );
 			} else {
 				AyudaWP_WVC_Data_Manager::delete_conditions( $widget_id );
@@ -1098,7 +1290,7 @@ class AyudaWP_Widget_Conditions {
 		unset( $instance['conditions'], $instance[ self::PENDING_KEY ] );
 
 		// Fire actions for extensions based on the actual save outcome.
-		if ( $has_rules || $has_schedule ) {
+		if ( $has_any ) {
 			$changed = ! $had_legacy_conditions
 				|| wp_json_encode( $conditions ) !== wp_json_encode( $old_instance['conditions'] );
 			if ( $changed ) {
@@ -1194,6 +1386,236 @@ class AyudaWP_Widget_Conditions {
 	}
 
 	/**
+	 * Give the Customizer's block widgets the stored rules of each widget (1.6.0).
+	 *
+	 * With block widgets, the Customizer hands the legacy widget block the
+	 * instance it builds for the browser, `sanitize_widget_js_instance()`
+	 * (wp-includes/class-wp-customize-widgets.php:1516 in 7.1.4), and never
+	 * calls the widgets REST route, so rest_prepare_widget() does not see it.
+	 * Without this the panel opened empty there, and ticking a box in it
+	 * replaced, on publish, rules that nobody had been shown.
+	 *
+	 * The rules go into the instance under PENDING_KEY just before core
+	 * encodes and signs it, so the plugin signs nothing here. From there they
+	 * follow the Customizer's own flow: widget_update() keeps them in the
+	 * instance, and absorb_pending_conditions() stores them on publish. A
+	 * widget whose setting is not changed is not saved, so nothing is written
+	 * for opening the Customizer.
+	 *
+	 * @since 1.6.0
+	 * @param array  $args       Setting arguments, as core built them.
+	 * @param string $setting_id Setting ID, such as widget_text[3].
+	 * @return array The same arguments, with the browser value wrapped for widget instances.
+	 */
+	public static function customizer_setting_args( $args, $setting_id ) {
+		if ( ! is_array( $args ) || empty( $args['sanitize_js_callback'] ) || ! is_callable( $args['sanitize_js_callback'] ) ) {
+			return $args;
+		}
+
+		if ( 1 !== preg_match( '/^widget_(?P<id_base>.+?)\[(?P<widget_number>\d+)\]$/', (string) $setting_id, $matches ) ) {
+			return $args;
+		}
+
+		$widget_id = $matches['id_base'] . '-' . $matches['widget_number'];
+		$original  = $args['sanitize_js_callback'];
+
+		$args['sanitize_js_callback'] = function ( $value, $setting = null ) use ( $original, $widget_id ) {
+			return call_user_func( $original, self::with_stored_conditions( $value, $widget_id ), $setting );
+		};
+
+		return $args;
+	}
+
+	/**
+	 * A widget instance with its stored rules under PENDING_KEY, for the Customizer.
+	 *
+	 * Left as it is when the Customizer uses classic widgets (its panel reads
+	 * the rules by id, which is the widget's own there), when the instance
+	 * already carries rules (changes not published yet win), when it is not
+	 * an array, for somebody who cannot edit widgets, and when the widget has
+	 * no rules.
+	 *
+	 * @since 1.6.0
+	 * @param mixed  $value     The setting value: the widget instance.
+	 * @param string $widget_id Widget ID.
+	 * @return mixed The instance, with the rules when they apply.
+	 */
+	private static function with_stored_conditions( $value, $widget_id ) {
+		if ( ! is_array( $value ) || ! empty( $value['is_widget_customizer_js_value'] ) || array_key_exists( self::PENDING_KEY, $value ) ) {
+			return $value;
+		}
+
+		if ( ! wp_use_widgets_block_editor() || ! current_user_can( 'edit_theme_options' ) || ! class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			return $value;
+		}
+
+		$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
+		if ( ! is_array( $conditions ) ) {
+			return $value;
+		}
+
+		$value[ self::PENDING_KEY ] = $conditions;
+
+		return $value;
+	}
+
+	/**
+	 * The REST route this request asks for, read the way the REST server reads it (1.6.0).
+	 *
+	 * init() runs on `plugins_loaded`, before WordPress parses the request, so
+	 * the route is taken here from the address in the two ways core accepts
+	 * it: the `rest_route` query argument, which is what plain permalinks use
+	 * (rest_api_loaded(), wp-includes/rest-api.php), or the path after the REST
+	 * prefix, which a site can change with `rest_url_prefix`. Decoded and in
+	 * lower case, because the server matches routes without minding case
+	 * (wp-includes/rest-api/class-wp-rest-server.php:1172 in 7.1.4).
+	 *
+	 * Two cases where it does not see what the server sees: a REST prefix
+	 * changed later than `plugins_loaded` (from a theme, or on `init`), and a
+	 * `rest_route` sent in the body of a POST, which WP::parse_request() puts
+	 * before the address (wp-includes/class-wp.php:319-336). The first gets no
+	 * hooks, as before 1.6.0. The second only happens with a request built by
+	 * hand by somebody who can edit widgets anyway.
+	 *
+	 * It only decides which hooks are added. Which widget a save belongs to
+	 * never comes from here, and a request that is not recognised gets no
+	 * saving hook at all.
+	 *
+	 * @since 1.6.0
+	 * @return string The route, such as /wp/v2/widgets/text-3, or '' when there is none.
+	 */
+	private static function requested_rest_route() {
+		if ( ! isset( $_SERVER['REQUEST_URI'] ) || ! is_string( $_SERVER['REQUEST_URI'] ) ) {
+			return '';
+		}
+
+		// wp_strip_all_tags() and not sanitize_text_field(), which deletes the
+		// percent-encoded octets this function has to decode.
+		$path  = wp_strip_all_tags( wp_unslash( $_SERVER['REQUEST_URI'] ) );
+		$query = '';
+		$mark  = strpos( $path, '?' );
+		if ( false !== $mark ) {
+			$query = substr( $path, $mark + 1 );
+			$path  = substr( $path, 0, $mark );
+		}
+
+		$args = array();
+		if ( '' !== $query ) {
+			wp_parse_str( $query, $args );
+		}
+
+		if ( isset( $args['rest_route'] ) && is_string( $args['rest_route'] ) ) {
+			$route = $args['rest_route'];
+		} else {
+			$prefix = '/' . trim( rest_get_url_prefix(), '/' ) . '/';
+			$path   = rawurldecode( $path );
+			$at     = stripos( $path, $prefix );
+			if ( '/' === $prefix || false === $at ) {
+				return '';
+			}
+			$route = substr( $path, $at + strlen( $prefix ) );
+		}
+
+		return strtolower( '/' . ltrim( $route, '/' ) );
+	}
+
+	/**
+	 * Put a widget's stored rules in the instance the widgets REST route returns.
+	 *
+	 * The legacy widget block edits a saved widget through the encode route,
+	 * where the widget's real id does not exist (see $widget_id_untrusted), so
+	 * the rules have to reach it inside the instance it already carries. This is
+	 * the one moment the block gets that instance knowing the real id: the
+	 * response of GET /wp/v2/widgets (when the editor loads) and of each PUT or
+	 * POST (after a save). widget_update() stores them back on the next save.
+	 *
+	 * Core checks the instance's hash when it comes back
+	 * (class-wp-rest-widgets-controller.php:582 and
+	 * class-wp-rest-widget-types-controller.php:490 in WordPress 7.1.4), so the
+	 * instance is encoded and signed again exactly as core does at :723-725.
+	 * It is read again from the widget's settings rather than decoded from the
+	 * response, and only when core's hash matches it: what gets signed is
+	 * core's instance plus the rules, and nothing else.
+	 *
+	 * Left untouched:
+	 *
+	 * - for somebody who cannot edit widgets. Core lets anybody read a widget
+	 *   whose sidebar is registered with `show_in_rest`
+	 *   (class-wp-rest-widgets-controller.php:178-186 and :199-203), and the
+	 *   rules are not added to that, as with the panel itself.
+	 * - when the widget has no rules: the panel then starts empty, which is the
+	 *   truth, and saving without touching it leaves the stored rules alone.
+	 * - when the instance is not an array (core sometimes keeps an object):
+	 *   adding a key to it would change what the widget saves. The panel then
+	 *   starts empty in the legacy widget block, and saving without touching it
+	 *   leaves the stored rules alone.
+	 *
+	 * @since 1.6.0
+	 * @param WP_REST_Response|WP_Error $response The response, as core prepared it.
+	 * @param array                     $widget   The registered widget data.
+	 * @param WP_REST_Request           $request  The request.
+	 * @return WP_REST_Response|WP_Error The same response, with the rules in its instance when they apply.
+	 */
+	public static function rest_prepare_widget( $response, $widget, $request ) {
+		global $wp_widget_factory;
+
+		if ( ! $response instanceof WP_REST_Response || ! current_user_can( 'edit_theme_options' ) || ! class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+
+		if ( ! is_array( $data ) || empty( $data['id'] ) || ! is_string( $data['id'] ) || ! isset( $data['instance']['encoded'] ) || ! is_string( $data['instance']['encoded'] ) ) {
+			return $response;
+		}
+
+		$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $data['id'] );
+		if ( ! is_array( $conditions ) ) {
+			return $response;
+		}
+
+		$parsed_id = wp_parse_widget_id( $data['id'] );
+		if ( ! isset( $parsed_id['number'] ) || ! is_object( $wp_widget_factory ) ) {
+			return $response;
+		}
+
+		$widget_object = $wp_widget_factory->get_widget_object( $parsed_id['id_base'] );
+		if ( ! $widget_object instanceof WP_Widget ) {
+			return $response;
+		}
+
+		$all_instances = $widget_object->get_settings();
+		if ( ! isset( $all_instances[ $parsed_id['number'] ] ) || ! is_array( $all_instances[ $parsed_id['number'] ] ) ) {
+			return $response;
+		}
+
+		$instance = $all_instances[ $parsed_id['number'] ];
+
+		// What core signed has to be this very instance (:723-725), so the
+		// hashes are compared and nothing is decoded.
+		if ( ! isset( $data['instance']['hash'] ) || ! is_string( $data['instance']['hash'] ) || ! hash_equals( $data['instance']['hash'], wp_hash( serialize( $instance ) ) ) ) {
+			return $response;
+		}
+
+		$instance[ self::PENDING_KEY ] = $conditions;
+
+		// Encoded and signed exactly as core does it for this field.
+		$payload                     = serialize( $instance );
+		$data['instance']['encoded'] = base64_encode( $payload );
+		$data['instance']['hash']    = wp_hash( $payload );
+
+		// Only widgets with `show_instance_in_rest` get the instance in the clear,
+		// and the block then sends that one back instead: both halves say the same.
+		if ( array_key_exists( 'raw', $data['instance'] ) ) {
+			$data['instance']['raw'] = $instance;
+		}
+
+		$response->set_data( $data );
+
+		return $response;
+	}
+
+	/**
 	 * Rebuild the rules an instance carried from the Customizer before storing them.
 	 *
 	 * They normally come from widget_update(), already clean. But the Customizer
@@ -1259,6 +1681,12 @@ class AyudaWP_Widget_Conditions {
 			}
 		}
 
+		// Devices to hide on, only the known ones (1.6.0).
+		$hidden_devices = self::hidden_devices( $conditions );
+		if ( array() !== $hidden_devices ) {
+			$clean['hide_devices'] = $hidden_devices;
+		}
+
 		return $clean;
 	}
 
@@ -1306,7 +1734,7 @@ class AyudaWP_Widget_Conditions {
 				// or did not come from the form at all, is not stored.
 				$conditions = self::clean_pending_conditions( $conditions );
 
-				if ( ! empty( $conditions['rules'] ) || ! empty( $conditions['schedule']['action'] ) ) {
+				if ( self::has_conditions( $conditions ) ) {
 					AyudaWP_WVC_Data_Manager::save_conditions( $widget_id, $conditions );
 					do_action( 'ayudawp_wvc_conditions_save', $widget_id, $conditions );
 				} elseif ( null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id ) ) {
@@ -1390,10 +1818,7 @@ class AyudaWP_Widget_Conditions {
 				}
 
 				// Check conditions.
-				$has_rules    = ! empty( $conditions['rules'] );
-				$has_schedule = ! empty( $conditions['schedule']['action'] );
-
-				if ( ! empty( $conditions ) && ( $has_rules || $has_schedule ) ) {
+				if ( self::has_conditions( $conditions ) ) {
 					if ( ! self::filter_widget_check_conditions( $conditions ) ) {
 						unset( $widget_areas[ $widget_area ][ $position ] );
 					}
@@ -1418,10 +1843,46 @@ class AyudaWP_Widget_Conditions {
 	 * @return array|false Widget instance or false to hide.
 	 */
 	public static function filter_widget( $instance, $widget = null, $args = array() ) {
+		$conditions = self::resolve_conditions(
+			( $widget && isset( $widget->id ) ) ? (string) $widget->id : '',
+			( $widget && isset( $widget->id_base ) ) ? (string) $widget->id_base : '',
+			$instance
+		);
+
+		// No conditions, show the widget.
+		if ( ! self::has_conditions( $conditions ) ) {
+			return $instance;
+		}
+
+		if ( self::filter_widget_check_conditions( $conditions ) ) {
+			return $instance;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Find the conditions that apply to a widget on the front end.
+	 *
+	 * One order for everything that asks, so that whether a widget is printed
+	 * and the device classes on its wrapper never read different rules:
+	 *
+	 * 1. a block widget: the conditions of its first block;
+	 * 2. rules carried in the instance (the Customizer preview);
+	 * 3. the plugin's own option, by widget id;
+	 * 4. `conditions` inside the instance (Jetpack's format).
+	 *
+	 * @since 1.6.0 Taken out of filter_widget(), with the same order it had.
+	 * @param string $widget_id Widget id, e.g. 'text-3'. Empty when unknown.
+	 * @param string $id_base   Widget type, e.g. 'text' or 'block'.
+	 * @param mixed  $instance  The widget's instance.
+	 * @return mixed The conditions found, or null.
+	 */
+	private static function resolve_conditions( $widget_id, $id_base, $instance ) {
 		$conditions = null;
 
 		// Handle block widgets (WP_Widget_Block).
-		if ( $widget && 'block' === $widget->id_base && isset( $instance['content'] ) ) {
+		if ( 'block' === $id_base && is_array( $instance ) && isset( $instance['content'] ) && is_string( $instance['content'] ) ) {
 			// Parse the block content to extract conditions.
 			$blocks = parse_blocks( $instance['content'] );
 			if ( ! empty( $blocks[0]['attrs']['conditions'] ) ) {
@@ -1435,30 +1896,374 @@ class AyudaWP_Widget_Conditions {
 			$conditions = self::get_pending_conditions( $instance );
 		}
 
-		// Try to get widget ID and check our storage (for classic widgets).
-		if ( null === $conditions && $widget && isset( $widget->id ) && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
-			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget->id );
+		// Then our own storage (for classic widgets).
+		if ( null === $conditions && '' !== $widget_id && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			$conditions = AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 		}
 
 		// Fall back to instance conditions (legacy format).
-		if ( null === $conditions && isset( $instance['conditions'] ) ) {
+		if ( null === $conditions && is_array( $instance ) && isset( $instance['conditions'] ) ) {
 			$conditions = $instance['conditions'];
 		}
 
-		// Check if there's anything to evaluate.
-		$has_rules    = ! empty( $conditions['rules'] );
-		$has_schedule = ! empty( $conditions['schedule']['action'] );
+		return $conditions;
+	}
 
-		// No conditions, show the widget.
-		if ( empty( $conditions ) || ( ! $has_rules && ! $has_schedule ) ) {
-			return $instance;
+	/**
+	 * Whether a set of conditions says anything at all.
+	 *
+	 * Rules, a schedule, or devices to hide on. Since 1.6.0 a widget can have
+	 * only the last, so every place that decides whether to store, import or
+	 * evaluate a set of conditions asks this, and not only for rules and
+	 * schedule.
+	 *
+	 * @since 1.6.0
+	 * @param mixed $conditions Conditions, from anywhere (block markup included).
+	 * @return bool
+	 */
+	public static function has_conditions( $conditions ) {
+		if ( ! is_array( $conditions ) ) {
+			return false;
 		}
 
-		if ( self::filter_widget_check_conditions( $conditions ) ) {
-			return $instance;
+		return ! empty( $conditions['rules'] )
+			|| ! empty( $conditions['schedule']['action'] )
+			|| array() !== self::hidden_devices( $conditions );
+	}
+
+	/**
+	 * Clean a list of devices to hide on.
+	 *
+	 * Only the known names, each once, in the order of DEVICES. Anything else
+	 * is dropped: the list may come from a form, an imported file or block
+	 * markup that nothing validated.
+	 *
+	 * @since 1.6.0
+	 * @param mixed $value Raw list.
+	 * @return string[] Clean list, possibly empty.
+	 */
+	public static function sanitize_hidden_devices( $value ) {
+		if ( ! is_array( $value ) ) {
+			return array();
 		}
 
-		return false;
+		$clean = array();
+		foreach ( self::DEVICES as $device ) {
+			if ( in_array( $device, $value, true ) ) {
+				$clean[] = $device;
+			}
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * The devices a set of conditions hides the widget on.
+	 *
+	 * @since 1.6.0
+	 * @param mixed $conditions Conditions, from anywhere.
+	 * @return string[] Clean list, possibly empty.
+	 */
+	public static function hidden_devices( $conditions ) {
+		if ( ! is_array( $conditions ) || ! isset( $conditions['hide_devices'] ) ) {
+			return array();
+		}
+
+		return self::sanitize_hidden_devices( $conditions['hide_devices'] );
+	}
+
+	/**
+	 * Screen widths that separate the three devices, as CSS lengths.
+	 *
+	 * The same ones WordPress uses to hide blocks by device (block visibility,
+	 * WordPress 7.0 and later) and to draw its tablet and mobile previews:
+	 * mobile up to 480px, tablet up to 782px, desktop above that. Since
+	 * WordPress 7.1 a theme can change them in its theme.json
+	 * (`settings.viewport`), and then these follow the theme. With any other
+	 * widths the tablet preview of the Customizer (720px) and of the editor
+	 * (780px) fell on the wrong device.
+	 *
+	 * Unlike WordPress, a theme that sets only one of the two keeps the
+	 * default for the other, so the three checkboxes always mean something.
+	 *
+	 * @since 1.6.0
+	 * @return string[] Array with the keys `mobile` and `tablet`: the last width
+	 *                  of each, in px, em or rem.
+	 */
+	public static function device_breakpoints() {
+		$defaults = array(
+			'mobile' => '480px',
+			'tablet' => '782px',
+		);
+
+		$breakpoints = $defaults;
+		if ( function_exists( 'wp_get_global_settings' ) && method_exists( 'WP_Theme_JSON', 'get_viewport_media_queries' ) ) {
+			$breakpoints = self::clean_breakpoints( wp_get_global_settings( array( 'viewport' ) ), $defaults );
+		}
+
+		/**
+		 * Filter the screen widths that separate mobile, tablet and desktop.
+		 *
+		 * Each value is the last width of that device, as a CSS length in px,
+		 * em or rem (`'600px'`; a bare number counts as pixels). A value that
+		 * is not one of those keeps the one it replaces, and a tablet width
+		 * not above the mobile one brings back both.
+		 *
+		 * @since 1.6.0
+		 * @param string[] $breakpoints Array with the keys `mobile` and `tablet`:
+		 *                              WordPress's (480px and 782px) or the
+		 *                              theme's.
+		 */
+		$filtered = apply_filters( 'ayudawp_wvc_device_breakpoints', $breakpoints );
+
+		return self::clean_breakpoints( $filtered, $breakpoints );
+	}
+
+	/**
+	 * Keep the valid breakpoints of a list, the fallback's for the rest.
+	 *
+	 * @since 1.6.0
+	 * @param mixed    $value    Candidate list, with the keys `mobile` and `tablet`.
+	 * @param string[] $fallback Valid list to fall back on.
+	 * @return string[]
+	 */
+	private static function clean_breakpoints( $value, $fallback ) {
+		if ( ! is_array( $value ) ) {
+			return $fallback;
+		}
+
+		$clean = $fallback;
+		foreach ( array( 'mobile', 'tablet' ) as $device ) {
+			if ( ! isset( $value[ $device ] ) ) {
+				continue;
+			}
+
+			$length = $value[ $device ];
+			if ( is_int( $length ) || is_float( $length ) ) {
+				$length = $length . 'px';
+			}
+
+			if ( is_string( $length ) && null !== self::breakpoint_in_pixels( $length ) ) {
+				$clean[ $device ] = trim( $length );
+			}
+		}
+
+		if ( self::breakpoint_in_pixels( $clean['tablet'] ) <= self::breakpoint_in_pixels( $clean['mobile'] ) ) {
+			return $fallback;
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * A breakpoint in pixels, only to compare two of them.
+	 *
+	 * Accepts what WordPress accepts in `settings.viewport`: a positive number
+	 * in px, em or rem, and nothing else, because the value goes into the CSS
+	 * as it is. em and rem count as 16px, as WordPress does.
+	 *
+	 * @since 1.6.0
+	 * @param string $length CSS length.
+	 * @return float|null Pixels, or null when it is not a length that is accepted.
+	 */
+	private static function breakpoint_in_pixels( $length ) {
+		if ( ! is_string( $length ) || 1 !== preg_match( '/^(\d+|\d*\.\d+)(px|em|rem)$/', trim( $length ), $m ) ) {
+			return null;
+		}
+
+		$pixels = 'px' === $m[2] ? (float) $m[1] : (float) $m[1] * 16;
+
+		return $pixels > 0 ? $pixels : null;
+	}
+
+	/**
+	 * The CSS that hides widgets by screen width.
+	 *
+	 * The same media queries WordPress writes for its own block visibility,
+	 * so a widget and a block hidden on the same device hide at the same
+	 * widths. The widths come from breakpoint_in_pixels(), which only lets
+	 * through a number and a unit, so nothing in here needs escaping.
+	 *
+	 * @since 1.6.0
+	 * @return string
+	 */
+	public static function device_css() {
+		$b = self::device_breakpoints();
+
+		return sprintf(
+			'@media (width <= %1$s){.ayudawp-wvc-hide-mobile{display:none!important}}'
+			. '@media (%1$s < width <= %2$s){.ayudawp-wvc-hide-tablet{display:none!important}}'
+			. '@media (width > %2$s){.ayudawp-wvc-hide-desktop{display:none!important}}',
+			$b['mobile'],
+			$b['tablet']
+		);
+	}
+
+	/**
+	 * The classes that hide a widget on the given devices.
+	 *
+	 * @since 1.6.0
+	 * @param string[] $devices Clean list of devices.
+	 * @return string[]
+	 */
+	public static function device_classes( $devices ) {
+		$classes = array();
+		foreach ( self::sanitize_hidden_devices( $devices ) as $device ) {
+			$classes[] = 'ayudawp-wvc-hide-' . $device;
+		}
+		return $classes;
+	}
+
+	/**
+	 * Add classes to the first tag of a piece of HTML.
+	 *
+	 * @since 1.6.0
+	 * @param string   $html    HTML, possibly an unclosed opening tag such as a
+	 *                          sidebar's `before_widget`.
+	 * @param string[] $classes Classes to add.
+	 * @return string|null The HTML with the classes, or null when it has no tag.
+	 */
+	public static function add_classes_to_first_tag( $html, $classes ) {
+		if ( ! is_string( $html ) || '' === $html || ! class_exists( 'WP_HTML_Tag_Processor' ) ) {
+			return null;
+		}
+
+		$processor = new WP_HTML_Tag_Processor( $html );
+		if ( ! $processor->next_tag() ) {
+			return null;
+		}
+
+		foreach ( $classes as $class ) {
+			$processor->add_class( $class );
+		}
+
+		return $processor->get_updated_html();
+	}
+
+	/**
+	 * Put the device classes on a widget's wrapper.
+	 *
+	 * Runs on `dynamic_sidebar_params`, before the widget is printed, so it
+	 * reaches the wrapper the theme draws around every widget, block widgets
+	 * included: hiding only what is inside would leave the wrapper, with its
+	 * margins and borders, on the screen. A theme with no wrapper at all gets a
+	 * `<div>` around the widget instead.
+	 *
+	 * Whether the widget is printed at all is still decided by filter_widget(),
+	 * which hides it outright when it is hidden on every device.
+	 *
+	 * @since 1.6.0
+	 * @param array $params The parameters dynamic_sidebar() passes to the widget.
+	 * @return array
+	 */
+	public static function add_device_classes( $params ) {
+		global $wp_registered_widgets;
+
+		if ( ! is_array( $params ) || ! isset( $params[0] ) || ! is_array( $params[0] ) || empty( $params[0]['widget_id'] ) || ! is_string( $params[0]['widget_id'] ) ) {
+			return $params;
+		}
+
+		$widget_id = $params[0]['widget_id'];
+		$object    = null;
+		$instance  = null;
+
+		if ( isset( $wp_registered_widgets[ $widget_id ]['callback'] ) && is_array( $wp_registered_widgets[ $widget_id ]['callback'] ) && isset( $wp_registered_widgets[ $widget_id ]['callback'][0] ) && $wp_registered_widgets[ $widget_id ]['callback'][0] instanceof WP_Widget ) {
+			$object = $wp_registered_widgets[ $widget_id ]['callback'][0];
+			$number = isset( $wp_registered_widgets[ $widget_id ]['params'][0]['number'] ) ? $wp_registered_widgets[ $widget_id ]['params'][0]['number'] : null;
+
+			if ( null !== $number ) {
+				$all_instances = $object->get_settings();
+				$instance      = isset( $all_instances[ $number ] ) ? $all_instances[ $number ] : null;
+			}
+		}
+
+		$classes = self::device_classes( self::hidden_devices( self::resolve_conditions( $widget_id, $object ? (string) $object->id_base : '', $instance ) ) );
+		if ( empty( $classes ) ) {
+			return $params;
+		}
+
+		$before  = isset( $params[0]['before_widget'] ) ? $params[0]['before_widget'] : '';
+		$updated = self::add_classes_to_first_tag( $before, $classes );
+
+		if ( null === $updated ) {
+			$params[0]['before_widget'] = '<div class="' . esc_attr( implode( ' ', $classes ) ) . '">' . $before;
+			$params[0]['after_widget']  = ( isset( $params[0]['after_widget'] ) ? $params[0]['after_widget'] : '' ) . '</div>';
+		} else {
+			$params[0]['before_widget'] = $updated;
+		}
+
+		self::enqueue_device_css();
+
+		return $params;
+	}
+
+	/**
+	 * Load the device CSS in the page's head when some widget needs it.
+	 *
+	 * Checked against what is stored, before anything is rendered, so the CSS
+	 * arrives before the widgets and a hidden one is never seen for an instant.
+	 * Anything this misses (a Customizer preview, a block whose markup was
+	 * written by hand) still gets it from add_device_classes(), late, in the
+	 * footer.
+	 *
+	 * @since 1.6.0
+	 * @return void
+	 */
+	public static function maybe_enqueue_device_css() {
+		// In the Customizer preview a changed widget is drawn again on its own,
+		// through AJAX, with no new <head>. If the page came without this CSS,
+		// the first device ticked there hid nothing until the changes were
+		// published, so the preview always carries it.
+		$needed = is_customize_preview();
+
+		if ( ! $needed && class_exists( 'AyudaWP_WVC_Data_Manager' ) ) {
+			foreach ( AyudaWP_WVC_Data_Manager::get_all_conditions() as $conditions ) {
+				if ( array() !== self::hidden_devices( $conditions ) ) {
+					$needed = true;
+					break;
+				}
+			}
+		}
+
+		// Block widgets keep their rules in the block markup. The attribute is
+		// written as JSON there, so a non-empty list always looks like this.
+		if ( ! $needed ) {
+			$blocks = get_option( 'widget_block' );
+			if ( is_array( $blocks ) ) {
+				foreach ( $blocks as $block ) {
+					if ( is_array( $block ) && isset( $block['content'] ) && is_string( $block['content'] ) && false !== strpos( $block['content'], '"hide_devices":["' ) ) {
+						$needed = true;
+						break;
+					}
+				}
+			}
+		}
+
+		if ( $needed ) {
+			self::enqueue_device_css();
+		}
+	}
+
+	/**
+	 * Enqueue the device CSS, once.
+	 *
+	 * Inline, with no file behind it: it is a few hundred bytes and a request
+	 * of its own would cost more than it weighs.
+	 *
+	 * @since 1.6.0
+	 * @return void
+	 */
+	public static function enqueue_device_css() {
+		if ( wp_style_is( self::DEVICES_STYLE, 'enqueued' ) ) {
+			return;
+		}
+
+		if ( ! wp_style_is( self::DEVICES_STYLE, 'registered' ) ) {
+			wp_register_style( self::DEVICES_STYLE, false, array(), AYUDAWP_WVC_VERSION );
+			wp_add_inline_style( self::DEVICES_STYLE, self::device_css() );
+		}
+
+		wp_enqueue_style( self::DEVICES_STYLE );
 	}
 
 	/**
@@ -1469,6 +2274,13 @@ class AyudaWP_Widget_Conditions {
 	 * @return bool True if widget should be shown.
 	 */
 	public static function filter_widget_check_conditions( $conditions ) {
+		// Hidden on every device: there is nothing left for the browser to
+		// decide, so it is not sent at all. Any other device setting is applied
+		// with CSS (add_device_classes()) and does not change the answer here.
+		if ( count( self::hidden_devices( $conditions ) ) === count( self::DEVICES ) ) {
+			return false;
+		}
+
 		// First check schedule - if schedule says hide, hide regardless of other rules.
 		$schedule_result = self::evaluate_schedule( $conditions );
 		if ( false === $schedule_result ) {

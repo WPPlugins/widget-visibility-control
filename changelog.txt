@@ -3,6 +3,15 @@ Widget Visibility Control — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.6.0 =
+* New: Hide a widget or a block on mobile, tablet or desktop, with three checkboxes in its Visibility panel. It goes by screen width, with the widths WordPress uses (mobile up to 480px, tablet up to 782px, or the ones your theme sets; adjustable with the `ayudawp_wvc_device_breakpoints` filter), so it works with page caches. It adds up with the other rules, and the widget is still in the page and only hidden from view, except when it is hidden on all three: then it is not sent at all.
+* New: The Widget Logic importer translates `wp_is_mobile()`, alone or joined with AND, as hidden on desktop, and its negation as hidden on mobile and tablet. It is not the same test, and the importer says so: Widget Logic asked the browser, this plugin looks at the screen width.
+* New: The Import / Export tab lists the rules saved for widgets that no longer exist, either deleted or affected by the fix below, and lets you delete them.
+* Improved: When a classic widget is selected in the block-based widgets screen, the right sidebar says where its visibility rules are: in the widget itself, at the end of its settings.
+* Improved: WordPress 6.2 or later is now required.
+* Fix: In the block-based widgets screen, the rules of a classic widget could be saved on another widget. The screen numbers classic widgets by their position on the page and the plugin saved with that number, so as soon as a widget of another type sat in between, editing one widget could overwrite or delete the rules of another one that nobody touched. Rules are now saved on the widget being edited. Rules already overwritten cannot be recovered: check the rules of the widgets you edited in that screen.
+* Fix: In the Customizer with block-based widgets, the rules of a classic widget were saved as soon as they changed, without waiting for Publish, and under the wrong widget for the same reason. They are now shown in the widget's own panel and saved when you publish.
+
 = 1.5.1 =
 * Improved: The visibility rules of a widget are no longer included in the widget form that the REST API returns to someone who cannot edit widgets. On a site whose widget area is registered as visible in the REST API, WordPress answers that request without asking for any permission.
 * Improved: A rule using a capability that WordPress only answers about a specific item, such as edit_post, no longer writes a notice to the debug log. That rule never matched before either, so nothing changes in what visitors see.

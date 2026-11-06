@@ -76,6 +76,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 *     @type array  $rules      Array of rules for save_conditions().
 	 *     @type string $reason     Human-readable reason when status is not 'ok'.
 	 *     @type string $original   Echoed input (after light normalization) for UI display.
+	 *     @type array  $hide_devices Devices to hide on, from wp_is_mobile() (since 1.6.0). Usually empty.
 	 * }
 	 */
 	public static function parse( $logic ) {
@@ -84,8 +85,9 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			'action'    => 'show',
 			'match_all' => '0',
 			'rules'     => array(),
-			'reason'    => '',
-			'original'  => is_string( $logic ) ? $logic : '',
+			'reason'       => '',
+			'original'     => is_string( $logic ) ? $logic : '',
+			'hide_devices' => array(),
 		);
 
 		if ( ! is_string( $logic ) ) {
@@ -146,6 +148,11 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			$result['action']    = $resolved['action'];
 			$result['match_all'] = $resolved['match_all'];
 			$result['rules']     = $resolved['rules'];
+
+			if ( ! empty( $resolved['hide_devices'] ) ) {
+				$result['hide_devices'] = $resolved['hide_devices'];
+			}
+
 			return $result;
 		} catch ( Exception $e ) {
 			$result['reason'] = $e->getMessage();
@@ -956,6 +963,44 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			);
 		}
 
+		// Device checks (1.6.0). wp_is_mobile() asked the browser's User-Agent;
+		// this plugin hides by screen width, in a gate of its own that is always
+		// joined with AND to whatever the rules decide. So a device check can be
+		// lifted out of an AND, or stand alone, and nowhere else: inside an OR it
+		// falls through to the rest of this method and is reported.
+		$gate = self::device_gate( $ast );
+		if ( null !== $gate ) {
+			list( $hidden_devices, $rest ) = $gate;
+
+			if ( null === $rest ) {
+				$resolved = array(
+					'status'    => 'ok',
+					'action'    => 'show',
+					'match_all' => '0',
+					'rules'     => array(),
+				);
+			} else {
+				$resolved = self::ast_to_rules( $rest );
+
+				// `true && wp_is_mobile()`: the rest says nothing.
+				if ( 'always_show' === $resolved['status'] ) {
+					$resolved = array(
+						'status'    => 'ok',
+						'action'    => 'show',
+						'match_all' => '0',
+						'rules'     => array(),
+					);
+				}
+			}
+
+			if ( 'ok' !== $resolved['status'] ) {
+				return $resolved;
+			}
+
+			$resolved['hide_devices'] = $hidden_devices;
+			return $resolved;
+		}
+
 		// First pass: translate the tree as it is, keeping every condition positive.
 		$direct = self::rules_from_tree( $ast, false );
 		if ( 'ok' === $direct['status'] ) {
@@ -1133,6 +1178,95 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	}
 
 	/**
+	 * The devices a device check hides the widget on, or null if it is not one.
+	 *
+	 * `wp_is_mobile()` is true on phones and tablets, so as a condition it means
+	 * "hidden on desktop"; negated, "hidden on mobile and tablet". It is not the
+	 * same test: Widget Logic asked the browser's User-Agent, and this plugin
+	 * looks at the width of the screen. The wizard says so.
+	 *
+	 * @since 1.6.0
+	 * @param array $node AST node.
+	 * @return string[]|null
+	 */
+	private static function device_leaf( $node ) {
+		$is_mobile_call = static function ( $n ) {
+			return is_array( $n ) && isset( $n['type'] ) && 'call' === $n['type'] && isset( $n['fn'] ) && 'wp_is_mobile' === $n['fn'] && empty( $n['args'] );
+		};
+
+		if ( $is_mobile_call( $node ) ) {
+			return array( 'desktop' );
+		}
+
+		if ( is_array( $node ) && isset( $node['type'] ) && 'not' === $node['type'] && $is_mobile_call( $node['child'] ) ) {
+			return array( 'mobile', 'tablet' );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Lift the device checks out of an expression.
+	 *
+	 * Only from the expression itself or from the top-level AND, which is
+	 * exactly where joining them with AND to the rest keeps the meaning.
+	 *
+	 * @since 1.6.0
+	 * @param array $ast AST node, after collapse_nots().
+	 * @return array|null Null when there is no device check to lift. Otherwise
+	 *                    [devices to hide on, what is left of the expression or null].
+	 */
+	private static function device_gate( $ast ) {
+		$leaf = self::device_leaf( $ast );
+		if ( null !== $leaf ) {
+			return array( $leaf, null );
+		}
+
+		if ( ! isset( $ast['type'] ) || 'and' !== $ast['type'] ) {
+			return null;
+		}
+
+		$hidden = array();
+		$rest   = array();
+		foreach ( $ast['children'] as $child ) {
+			$leaf = self::device_leaf( $child );
+			if ( null === $leaf ) {
+				$rest[] = $child;
+			} else {
+				$hidden = array_merge( $hidden, $leaf );
+			}
+		}
+
+		if ( empty( $hidden ) ) {
+			return null;
+		}
+
+		// Each device once, in the order the plugin stores them.
+		$ordered = array();
+		foreach ( array( 'mobile', 'tablet', 'desktop' ) as $device ) {
+			if ( in_array( $device, $hidden, true ) ) {
+				$ordered[] = $device;
+			}
+		}
+
+		if ( empty( $rest ) ) {
+			return array( $ordered, null );
+		}
+
+		if ( 1 === count( $rest ) ) {
+			return array( $ordered, $rest[0] );
+		}
+
+		return array(
+			$ordered,
+			array(
+				'type'     => 'and',
+				'children' => $rest,
+			),
+		);
+	}
+
+	/**
 	 * Collapse pairs of negations so that `!!is_home()` behaves as `is_home()`.
 	 *
 	 * @since 1.4.0
@@ -1219,6 +1353,9 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * @return string Reason text.
 	 */
 	private static function describe_unsupported_leaf( $node ) {
+		if ( null !== self::device_leaf( $node ) ) {
+			return __( 'wp_is_mobile() can only be imported on its own or joined to the rest with AND: hiding by device always applies on top of the other rules.', 'widget-visibility-control' );
+		}
 		if ( 'call' === $node['type'] ) {
 			return sprintf(
 				/* translators: %s: function name. */
