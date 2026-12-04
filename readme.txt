@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: widget logic, widget options, widget visibility, conditional widgets, jetpack
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -274,6 +274,16 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
+= 1.6.1 =
+Tested with WordPress 7.2. Importing rules from a file now works on Windows servers and on sites that write files through FTP, plus small fixes in the widget editors.
+
+* Improved: Tested with WordPress 7.2.
+* Fix: Importing rules from a JSON file did not work on Windows servers (Laragon, XAMPP, IIS). The path of the uploaded file lost its backslashes on the way, and the import answered that no file had been uploaded.
+* Fix: Importing rules from a JSON file could also fail on sites where WordPress writes files through FTP, saying the file could not be read. The uploaded file is now read directly.
+* Fix: With plain permalinks or a custom REST API prefix, the editor preview of blocks rendered by the server (Calendar, RSS, Latest Comments and the like) failed to load once they had visibility rules.
+* Fix: When a widget refused to save its own settings, its visibility rules were saved or removed anyway. They now stay as they were, like the rest of the widget.
+* Fix: Visibility rules stored inside a widget in a shape this plugin does not write, by hand or by another plugin, could stop the classic widget form with a PHP error. The form now shows the rules it can use and leaves out the ones that never applied.
+
 = 1.6.0 =
 Hide widgets on mobile, tablet or desktop. Fixes the rules of a classic widget edited in the block widgets screen being saved on another widget. Requires WordPress 6.2.
 
@@ -289,8 +299,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 1.6.0 =
-Hide widgets on mobile, tablet or desktop. Fixes the rules of a classic widget edited in the block widgets screen being saved on another widget. Requires WordPress 6.2.
+= 1.6.1 =
+Tested with WordPress 7.2. Importing rules from a file now works on Windows servers and on sites that write files through FTP, plus small fixes in the widget editors.
 
 == Support ==
 

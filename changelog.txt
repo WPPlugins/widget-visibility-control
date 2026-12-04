@@ -3,6 +3,14 @@ Widget Visibility Control — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.6.1 =
+* Improved: Tested with WordPress 7.2.
+* Fix: Importing rules from a JSON file did not work on Windows servers (Laragon, XAMPP, IIS). The path of the uploaded file lost its backslashes on the way, and the import answered that no file had been uploaded.
+* Fix: Importing rules from a JSON file could also fail on sites where WordPress writes files through FTP, saying the file could not be read. The uploaded file is now read directly.
+* Fix: With plain permalinks or a custom REST API prefix, the editor preview of blocks rendered by the server (Calendar, RSS, Latest Comments and the like) failed to load once they had visibility rules.
+* Fix: When a widget refused to save its own settings, its visibility rules were saved or removed anyway. They now stay as they were, like the rest of the widget.
+* Fix: Visibility rules stored inside a widget in a shape this plugin does not write, by hand or by another plugin, could stop the classic widget form with a PHP error. The form now shows the rules it can use and leaves out the ones that never applied.
+
 = 1.6.0 =
 * New: Hide a widget or a block on mobile, tablet or desktop, with three checkboxes in its Visibility panel. It goes by screen width, with the widths WordPress uses (mobile up to 480px, tablet up to 782px, or the ones your theme sets; adjustable with the `ayudawp_wvc_device_breakpoints` filter), so it works with page caches. It adds up with the other rules, and the widget is still in the page and only hidden from view, except when it is hidden on all three: then it is not sent at all.
 * New: The Widget Logic importer translates `wp_is_mobile()`, alone or joined with AND, as hidden on desktop, and its negation as hidden on mobile and tablet. It is not the same test, and the importer says so: Widget Logic asked the browser, this plugin looks at the screen width.

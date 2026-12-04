@@ -728,26 +728,8 @@ class AyudaWP_Widget_Conditions {
 			$conditions = $instance['conditions'];
 		}
 
-		// Default empty conditions.
-		if ( ! is_array( $conditions ) ) {
-			$conditions = array();
-		}
-
-		if ( ! isset( $conditions['action'] ) ) {
-			$conditions['action'] = 'show';
-		}
-
-		if ( empty( $conditions['rules'] ) ) {
-			$conditions['rules'][] = array(
-				'major'        => '',
-				'minor'        => '',
-				'has_children' => '',
-			);
-		}
-
-		if ( empty( $conditions['match_all'] ) ) {
-			$conditions['match_all'] = false;
-		}
+		// In a shape the form can paint, whatever was read (1.6.1).
+		$conditions = self::form_conditions( $conditions );
 
 		$visible_value = '0';
 		if ( isset( $_POST['widget-conditions-visible'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state (was the panel open), only echoed back escaped; this form is rendered inside the widget save that core has already verified.
@@ -1229,6 +1211,17 @@ class AyudaWP_Widget_Conditions {
 			return $instance;
 		}
 
+		// A widget cancels its own update by returning false, and core then keeps
+		// the widget as it was (WP_Widget::update_callback(),
+		// wp-includes/class-wp-widget.php:476-480 in 7.1.5). Its rules stay as
+		// they were too, as in the Customizer above (1.6.1). Up to 1.6.0 they
+		// were stored or removed anyway, by both branches below, and the unset()
+		// at the end of this method on that false gave a deprecation notice from
+		// PHP 8.1 on.
+		if ( ! is_array( $instance ) ) {
+			return $instance;
+		}
+
 		// The legacy widget block saving a widget: PUT /wp/v2/widgets/<id>, alone
 		// or in a batch, sends the instance it edited and none of the panel's
 		// fields, and core puts that instance where the fields would be
@@ -1240,9 +1233,7 @@ class AyudaWP_Widget_Conditions {
 			$carried = self::get_pending_conditions( $new_instance );
 
 			if ( null !== $carried ) {
-				if ( is_array( $instance ) ) {
-					unset( $instance['conditions'], $instance[ self::PENDING_KEY ] );
-				}
+				unset( $instance['conditions'], $instance[ self::PENDING_KEY ] );
 
 				// Rebuilt key by key, as on a Customizer publish: whoever can call
 				// the encode route can put anything in an instance and have core
@@ -1479,12 +1470,14 @@ class AyudaWP_Widget_Conditions {
 	 *
 	 * It only decides which hooks are added. Which widget a save belongs to
 	 * never comes from here, and a request that is not recognised gets no
-	 * saving hook at all.
+	 * saving hook at all. AyudaWP_Block_Editor::maybe_add_block_attributes()
+	 * uses it in the same way, to know the block renderer route (1.6.1).
 	 *
 	 * @since 1.6.0
+	 * @since 1.6.1 Public, for the block editor class.
 	 * @return string The route, such as /wp/v2/widgets/text-3, or '' when there is none.
 	 */
-	private static function requested_rest_route() {
+	public static function requested_rest_route() {
 		if ( ! isset( $_SERVER['REQUEST_URI'] ) || ! is_string( $_SERVER['REQUEST_URI'] ) ) {
 			return '';
 		}
@@ -1613,6 +1606,77 @@ class AyudaWP_Widget_Conditions {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * Give the rules the classic form paints a shape it can paint (1.6.1).
+	 *
+	 * Two of the three places the form reads from are inside the widget
+	 * instance, and nothing rebuilds them before it reads: the key the
+	 * Customizer and the legacy widget block carry (PENDING_KEY), and the
+	 * `conditions` of Jetpack's format. Written by hand or by another plugin,
+	 * they can hold anything. Up to 1.6.0 a rule that was not an array or a
+	 * missing key gave PHP warnings, and an empty string as the list of rules,
+	 * or an array as a schedule date, a fatal error.
+	 *
+	 * What the evaluator ignores is left out (normalize_rule(): a type that is
+	 * not text, a value that is not a scalar), so saving the form does not turn
+	 * an ignored rule into one that hides the widget. Nothing the user may be
+	 * finishing is dropped, though: a row with no type and a URL rule with no
+	 * pattern stay, unlike in clean_pending_conditions(). Values are not cleaned
+	 * here: every one is escaped where the form prints it.
+	 *
+	 * @since 1.6.1
+	 * @param mixed $conditions Rules as read.
+	 * @return array Rules with `action`, `match_all`, at least one row in `rules`, and `schedule`.
+	 */
+	private static function form_conditions( $conditions ) {
+		$conditions = is_array( $conditions ) ? $conditions : array();
+
+		$form = array(
+			'action'    => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
+			'match_all' => ( isset( $conditions['match_all'] ) && is_scalar( $conditions['match_all'] ) && '1' === (string) $conditions['match_all'] ) ? '1' : '0',
+			'rules'     => array(),
+		);
+
+		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
+			foreach ( $conditions['rules'] as $rule ) {
+				if ( ! is_array( $rule ) || ( isset( $rule['major'] ) && ! is_string( $rule['major'] ) ) || ( isset( $rule['minor'] ) && ! is_scalar( $rule['minor'] ) ) ) {
+					continue;
+				}
+
+				$form['rules'][] = array(
+					'major'        => isset( $rule['major'] ) ? $rule['major'] : '',
+					'minor'        => isset( $rule['minor'] ) ? (string) $rule['minor'] : '',
+					'has_children' => ! empty( $rule['has_children'] ),
+				);
+			}
+		}
+
+		// The form always has a row to start from.
+		if ( array() === $form['rules'] ) {
+			$form['rules'][] = array(
+				'major'        => '',
+				'minor'        => '',
+				'has_children' => false,
+			);
+		}
+
+		$schedule         = ( isset( $conditions['schedule'] ) && is_array( $conditions['schedule'] ) ) ? $conditions['schedule'] : array();
+		$form['schedule'] = array(
+			'enabled'     => ! empty( $schedule['enabled'] ),
+			'action'      => ( isset( $schedule['action'] ) && in_array( $schedule['action'], array( 'show', 'hide' ), true ) ) ? $schedule['action'] : '',
+			'from'        => ( isset( $schedule['from'] ) && is_string( $schedule['from'] ) ) ? $schedule['from'] : '',
+			'to'          => ( isset( $schedule['to'] ) && is_string( $schedule['to'] ) ) ? $schedule['to'] : '',
+			'no_end_date' => ! empty( $schedule['no_end_date'] ),
+		);
+
+		$hidden_devices = self::hidden_devices( $conditions );
+		if ( array() !== $hidden_devices ) {
+			$form['hide_devices'] = $hidden_devices;
+		}
+
+		return $form;
 	}
 
 	/**

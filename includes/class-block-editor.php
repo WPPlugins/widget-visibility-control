@@ -153,12 +153,16 @@ class AyudaWP_Block_Editor {
 	public static function maybe_add_block_attributes() {
 		global $pagenow;
 
-		$current_url = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+		// The REST route as the server will match it, read like the widget saves
+		// read it (1.6.1). Up to 1.6.0 this looked for `/wp-json/` in the
+		// address, so with plain permalinks (`?rest_route=`) or another REST
+		// prefix the editor preview of these blocks did not know the `conditions`
+		// attribute.
+		$rest_route = AyudaWP_Widget_Conditions::requested_rest_route();
 
 		$should_add = is_customize_preview() ||
 			'widgets.php' === $pagenow ||
-			strpos( $current_url, '/wp-json/wp/v2/block-renderer' ) !== false ||
-			1 === preg_match( '~^/wp/v2/sites/\d+/block-renderer~', $current_url );
+			1 === preg_match( '#^/wp/v2/(sites/\d+/)?block-renderer(/|$)#', $rest_route );
 
 		if ( $should_add ) {
 			add_filter( 'register_block_type_args', array( __CLASS__, 'add_block_attributes' ), 10, 2 );

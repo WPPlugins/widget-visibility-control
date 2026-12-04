@@ -1072,8 +1072,16 @@ class AyudaWP_WVC_Settings {
 			self::redirect_after_import( UPLOAD_ERR_INI_SIZE === $upload_error || UPLOAD_ERR_FORM_SIZE === $upload_error ? 'toobig' : 'nofile' );
 		}
 
-		$tmp_name = isset( $_FILES['ayudawp_wvc_import_file']['tmp_name'] )
-			? sanitize_text_field( wp_unslash( $_FILES['ayudawp_wvc_import_file']['tmp_name'] ) )
+		// The path PHP gave the upload, read as it comes and with no wp_unslash():
+		// WordPress adds slashes to $_GET, $_POST, $_COOKIE and $_SERVER, never to
+		// $_FILES (wp_magic_quotes(), wp-includes/load.php). Up to 1.6.0 it went
+		// through wp_unslash(), which deletes the backslashes of a Windows path
+		// (`C:\laragon\tmp\php1A2B.tmp` became `C:laragontmpphp1A2B.tmp`), so
+		// is_uploaded_file() failed and the import never worked on Laragon, XAMPP
+		// or IIS. Not sanitize_text_field() either, which deletes percent-encoded
+		// octets. What vouches for the path is is_uploaded_file(), right below.
+		$tmp_name = ( isset( $_FILES['ayudawp_wvc_import_file']['tmp_name'] ) && is_string( $_FILES['ayudawp_wvc_import_file']['tmp_name'] ) )
+			? wp_strip_all_tags( $_FILES['ayudawp_wvc_import_file']['tmp_name'] )
 			: '';
 
 		// Only a genuine PHP upload is ever read.
@@ -1086,13 +1094,12 @@ class AyudaWP_WVC_Settings {
 			self::redirect_after_import( 'toobig' );
 		}
 
-		global $wp_filesystem;
-		if ( ! $wp_filesystem ) {
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-			WP_Filesystem();
-		}
-
-		$raw = $wp_filesystem ? $wp_filesystem->get_contents( $tmp_name ) : false;
+		// Read straight from PHP's temporary file. WP_Filesystem was used up to
+		// 1.6.0, and with any method other than `direct` (FTP, SSH) it works on
+		// the site's files through the server, which cannot reach PHP's
+		// temporary folder: the file came back unreadable.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- PHP's own upload temp file, already checked with is_uploaded_file() above; WP_Filesystem transports other than direct (FTP, SSH) cannot reach it.
+		$raw = file_get_contents( $tmp_name );
 		if ( false === $raw || '' === $raw ) {
 			self::redirect_after_import( 'unreadable' );
 		}

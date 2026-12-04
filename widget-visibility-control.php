@@ -3,7 +3,7 @@
  * Plugin Name: Widget Visibility Control
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Lightweight conditional widget visibility. Show or hide widgets by page, URL, post type, category, user role, login status, and schedule.
- * Version: 1.6.0
+ * Version: 1.6.1
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * License: GPLv2 or later
@@ -11,7 +11,6 @@
  * Text Domain: widget-visibility-control
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Tested up to: 7.1
  *
  * @package ayudawp/widget-visibility-control
  */
@@ -21,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'AYUDAWP_WVC_VERSION', '1.6.0' );
+define( 'AYUDAWP_WVC_VERSION', '1.6.1' );
 define( 'AYUDAWP_WVC_PLUGIN_FILE', __FILE__ );
 define( 'AYUDAWP_WVC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AYUDAWP_WVC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
