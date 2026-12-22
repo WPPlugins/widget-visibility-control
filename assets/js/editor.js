@@ -337,6 +337,111 @@
 		);
 	}
 
+	/**
+	 * The rules of a group, or of the block itself for its first group.
+	 */
+	function getRules( group ) {
+		return group && Array.isArray( group.rules ) ? group.rules : [];
+	}
+
+	/**
+	 * The extra groups of rules (1.7.0).
+	 *
+	 * The first group is the block's own `action`, `match_all` and `rules`, and
+	 * the extra ones are a list under `groups`. The block is shown only when
+	 * every group allows it.
+	 */
+	function getGroups( conditions ) {
+		return conditions && Array.isArray( conditions.groups ) ? conditions.groups.filter( function( group ) {
+			return !! group && 'object' === typeof group && ! Array.isArray( group );
+		} ) : [];
+	}
+
+	/**
+	 * Read the same way as in PHP: anything that is not "hide" shows, and
+	 * `match_all` may be a number in markup written by hand.
+	 */
+	function getAction( group ) {
+		return 'hide' === group.action ? 'hide' : 'show';
+	}
+
+	function isMatchAll( group ) {
+		return '1' === String( true === group.match_all ? 1 : group.match_all );
+	}
+
+	/**
+	 * One group of rules: what it does, its rules, and whether it needs them all.
+	 */
+	function RuleGroup( props ) {
+		var group = props.group;
+		var onChange = props.onChange;
+		var rules = getRules( group );
+
+		function replaceRule( index, replacement ) {
+			onChange( {
+				rules: rules.slice( 0, index ).concat( replacement ).concat( rules.slice( index + 1 ) )
+			} );
+		}
+
+		function setMajor( index, majorValue ) {
+			var minorValue = '';
+			// For taxonomy, don't auto-set minor (cascading picker handles it).
+			if ( majorValue && majorValue !== 'taxonomy' && ayudawp_wvc_conditions_data[ majorValue ] && ayudawp_wvc_conditions_data[ majorValue ].length > 0 ) {
+				minorValue = ayudawp_wvc_conditions_data[ majorValue ][ 0 ][ 0 ];
+			}
+
+			replaceRule( index, [ { major: majorValue, minor: minorValue } ] );
+		}
+
+		return el( 'div', { className: 'wvc-group' },
+			props.onRemove && el( 'div', { className: 'wvc-group-header' },
+				el( 'span', { className: 'wvc-group-separator' }, L.and_also ),
+				el( Button, {
+					variant: 'link',
+					isDestructive: true,
+					onClick: props.onRemove
+				}, L.remove_group )
+			),
+			el( SelectControl, {
+				className: 'wvc-show-hide',
+				label: L.visibility,
+				hideLabelFromVision: true,
+				value: getAction( group ),
+				options: [
+					{ label: L.show_block, value: 'show' },
+					{ label: L.hide_block, value: 'hide' }
+				],
+				onChange: function( value ) { onChange( { action: value } ); },
+				__nextHasNoMarginBottom: true
+			} ),
+			rules.map( function( rule, i ) {
+				return el( VisibilityRule, {
+					key: i,
+					rule: rule,
+					onDelete: function() { replaceRule( i, [] ); },
+					setMajor: function( value ) { setMajor( i, value ); },
+					setMinor: function( value ) {
+						replaceRule( i, [ Object.assign( {}, rule, { minor: value, has_children: false } ) ] );
+					},
+					setHasChildren: function( checked ) {
+						replaceRule( i, [ Object.assign( {}, rule, { has_children: checked } ) ] );
+					}
+				} );
+			} ),
+			rules.length > 1 && el( ToggleControl, {
+				className: 'wvc-match-all',
+				label: L.match_all,
+				checked: isMatchAll( group ),
+				onChange: function() { onChange( { match_all: isMatchAll( group ) ? '0' : '1' } ); },
+				__nextHasNoMarginBottom: true
+			} ),
+			el( Button, {
+				variant: 'secondary',
+				onClick: function() { onChange( { rules: rules.concat( [ { major: '', minor: '' } ] ) } ); }
+			}, L.add_new_rule )
+		);
+	}
+
 	function getDefaultConditions( conditions ) {
 		return Object.assign( {
 			action: 'show',
@@ -568,7 +673,11 @@
 			}, [ attributes ] );
 
 			var rules = useMemo( function() {
-				return conditions.rules || [];
+				return getRules( conditions );
+			}, [ conditions ] );
+
+			var groups = useMemo( function() {
+				return getGroups( conditions );
 			}, [ conditions ] );
 
 			var schedule = useMemo( function() {
@@ -586,73 +695,54 @@
 				return ! parentBlock || ( parentBlock && parentBlock.name === 'core/widget-area' );
 			}, [ clientId ] );
 
-			var toggleMatchAll = useCallback( function() {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						match_all: conditions.match_all === '0' ? '1' : '0'
-					} )
+			// Write the block's rules. A group left with no rules is taken out, the
+			// first one is replaced by the next, and the `groups` key only stays in
+			// the block's markup while there is something in it.
+			var setRules = useCallback( function( first, extra ) {
+				var updated = Object.assign( {}, getDefaultConditions( conditions ), first );
+				var next = extra.filter( function( group ) {
+					return getRules( group ).length > 0;
 				} );
-			}, [ setAttributes, conditions ] );
 
-			var setAction = useCallback( function( value ) {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						action: value
-					} )
-				} );
-			}, [ setAttributes, conditions ] );
-
-			var addNewRule = useCallback( function() {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						rules: rules.concat( [ { major: '', minor: '' } ] )
-					} )
-				} );
-			}, [ rules, setAttributes, conditions ] );
-
-			var deleteRule = useCallback( function( index ) {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						rules: rules.slice( 0, index ).concat( rules.slice( index + 1 ) )
-					} )
-				} );
-			}, [ rules, setAttributes, conditions ] );
-
-			var setMajor = useCallback( function( index, majorValue ) {
-				var minorValue = '';
-				// For taxonomy, don't auto-set minor (cascading picker handles it).
-				if ( majorValue && majorValue !== 'taxonomy' && ayudawp_wvc_conditions_data[ majorValue ] && ayudawp_wvc_conditions_data[ majorValue ].length > 0 ) {
-					minorValue = ayudawp_wvc_conditions_data[ majorValue ][ 0 ][ 0 ];
+				if ( 0 === getRules( updated ).length && next.length ) {
+					updated.action = getAction( next[ 0 ] );
+					updated.match_all = isMatchAll( next[ 0 ] ) ? '1' : '0';
+					updated.rules = getRules( next[ 0 ] );
+					next = next.slice( 1 );
 				}
 
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						rules: rules.slice( 0, index ).concat( [
-							{ major: majorValue, minor: minorValue }
-						] ).concat( rules.slice( index + 1 ) )
-					} )
-				} );
-			}, [ rules, setAttributes, conditions ] );
+				if ( next.length ) {
+					updated.groups = next;
+				} else {
+					delete updated.groups;
+				}
 
-			var setMinor = useCallback( function( index, value ) {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						rules: rules.slice( 0, index ).concat( [
-							Object.assign( {}, rules[ index ], { minor: value, has_children: false } )
-						] ).concat( rules.slice( index + 1 ) )
-					} )
-				} );
-			}, [ rules, setAttributes, conditions ] );
+				setAttributes( { conditions: updated } );
+			}, [ setAttributes, conditions ] );
 
-			var setHasChildren = useCallback( function( index, checked ) {
-				setAttributes( {
-					conditions: Object.assign( {}, getDefaultConditions( conditions ), {
-						rules: rules.slice( 0, index ).concat( [
-							Object.assign( {}, rules[ index ], { has_children: checked } )
-						] ).concat( rules.slice( index + 1 ) )
-					} )
-				} );
-			}, [ rules, setAttributes, conditions ] );
+			var changeFirstGroup = useCallback( function( changes ) {
+				setRules( changes, groups );
+			}, [ setRules, groups ] );
+
+			var changeGroup = useCallback( function( index, changes ) {
+				setRules( {}, groups.map( function( group, i ) {
+					return i === index ? Object.assign( {}, group, changes ) : group;
+				} ) );
+			}, [ setRules, groups ] );
+
+			var addNewRule = useCallback( function() {
+				changeFirstGroup( { rules: rules.concat( [ { major: '', minor: '' } ] ) } );
+			}, [ rules, changeFirstGroup ] );
+
+			// A new group starts with a row to fill in, which says nothing until a
+			// type is chosen, so adding a group does not hide the block.
+			var addGroup = useCallback( function() {
+				setRules( {}, groups.concat( [ {
+					action: 'show',
+					match_all: '0',
+					rules: [ { major: '', minor: '' } ]
+				} ] ) );
+			}, [ setRules, groups ] );
 
 			var setSchedule = useCallback( function( newSchedule ) {
 				setAttributes( {
@@ -686,7 +776,7 @@
 
 			var mainRender = null;
 
-			if ( rules.length === 0 ) {
+			if ( rules.length === 0 && groups.length === 0 ) {
 				mainRender = el( BaseControl, {
 					id: 'wvc-wrapper',
 					className: 'wvc-wrapper',
@@ -705,46 +795,30 @@
 					deviceControls
 				);
 			} else {
-				var rulesElements = rules.map( function( rule, i ) {
-					return el( VisibilityRule, {
-						key: i,
-						rule: rule,
-						onDelete: function() { deleteRule( i ); },
-						setMajor: function( value ) { setMajor( i, value ); },
-						setMinor: function( value ) { setMinor( i, value ); },
-						setHasChildren: function( checked ) { setHasChildren( i, checked ); }
-					} );
-				} );
-
 				mainRender = el( BaseControl, {
 					className: 'wvc-wrapper',
 					id: 'wvc-wrapper',
 					__nextHasNoMarginBottom: true
 				},
-					el( SelectControl, {
-						className: 'wvc-show-hide',
-						label: L.visibility,
-						hideLabelFromVision: true,
-						value: attributes.conditions ? attributes.conditions.action : 'show',
-						options: [
-							{ label: L.show_block, value: 'show' },
-							{ label: L.hide_block, value: 'hide' }
-						],
-						onChange: setAction,
-						__nextHasNoMarginBottom: true
+					el( RuleGroup, {
+						group: conditions,
+						onChange: changeFirstGroup
 					} ),
-					rulesElements,
-					rules.length > 1 && el( ToggleControl, {
-						className: 'wvc-match-all',
-						label: L.match_all,
-						checked: conditions.match_all === '1',
-						onChange: toggleMatchAll,
-						__nextHasNoMarginBottom: true
+					groups.map( function( group, i ) {
+						return el( RuleGroup, {
+							key: i,
+							group: group,
+							onChange: function( changes ) { changeGroup( i, changes ); },
+							onRemove: function() { changeGroup( i, { rules: [] } ); }
+						} );
 					} ),
-					el( Button, {
-						variant: 'secondary',
-						onClick: addNewRule
-					}, L.add_new_rule ),
+					el( 'div', { className: 'wvc-add-group' },
+						el( Button, {
+							variant: 'secondary',
+							onClick: addGroup
+						}, L.add_group ),
+						el( 'p', { className: 'wvc-groups-help' }, L.groups_help )
+					),
 					el( ScheduleControls, {
 						schedule: schedule,
 						onChange: setSchedule

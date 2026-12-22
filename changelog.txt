@@ -3,6 +3,14 @@ Widget Visibility Control — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.7.0 =
+* New: Rule groups. A widget or a block can have several groups of rules, each with its own show/hide, rules and "match all", and it is shown only when all of its groups allow it. "On the front page or the blog, and also only for logged-in users" no longer needs two copies of the widget. Available in classic widgets, in block widgets and in the Customizer. The rules you already have stay as they are, as the first group.
+* New: The Widget Logic importer splits into groups the expressions that do not fit in a single one: AND mixed with OR, a negated condition next to a positive one, or a list of values joined with AND. Until now it asked you to decide.
+* Improved: The JSON export and restore include the groups. Versions before 1.7.0 do not know them: a file with groups restored there, or a site that goes back to one of them, only applies the first group of each widget.
+* Fix: In classic widgets, removing one of several rules did not count as a change, so the Save button stayed disabled until something else was edited.
+* Fix: In blocks, a rule whose type had not been chosen yet counted as a rule that never matches, and could hide the block. It is now ignored, as in classic widgets, so a block that was hidden only for that reason will be shown.
+* Fix: Rules written by hand or by another plugin with no show or hide, or with one this plugin does not know, were ignored by the site while the form showed them as "show". The same went for "match all" written as a number. The site now does what the form shows.
+
 = 1.6.1 =
 * Improved: Tested with WordPress 7.2.
 * Fix: Importing rules from a JSON file did not work on Windows servers (Laragon, XAMPP, IIS). The path of the uploaded file lost its backslashes on the way, and the import answered that no file had been uploaded.

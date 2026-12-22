@@ -340,6 +340,53 @@
 	}
 
 	/**
+	 * Put a rule back to its starting point: no type, no value.
+	 */
+	function resetRule( $condition ) {
+		$condition
+			.attr( 'data-rule-major', '' )
+			.attr( 'data-rule-minor', '' )
+			.attr( 'data-rule-has-children', '' );
+
+		$condition.find( 'select.conditions-rule-major' ).val( '' );
+		resetUrlField( $condition );
+		$condition.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
+		$condition.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true ).val( '' );
+		$condition.find( '.conditions-rule-has-children' ).hide()
+			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
+		syncValueFields( $condition );
+	}
+
+	/**
+	 * Number the extra rule groups in the order they are on screen.
+	 *
+	 * The first group has no number: its fields are `[conditions][...]`, and the
+	 * ones of the extra groups `[conditions][groups][0][...]`. They have to match
+	 * the names the server prints back, or the Customizer takes the form for a
+	 * different one and stops saving on its own.
+	 */
+	function renumberGroups( $panel ) {
+		$panel.find( '.condition-group' ).each( function( position ) {
+			var prefix = 0 === position ? '[conditions]' : '[conditions][groups][' + ( position - 1 ) + ']';
+
+			$( this ).find( '[name]' ).each( function() {
+				$( this ).attr( 'name', $( this ).attr( 'name' ).replace( /\[conditions\](\[groups\]\[\d+\])?/, prefix ) );
+			} );
+		} );
+	}
+
+	/**
+	 * Tell whoever saves the form that it changed.
+	 *
+	 * Removing fields fires no event by itself, so the classic screen left its
+	 * Save button disabled, and the Customizer and the legacy widget block saved
+	 * nothing until some other field was touched.
+	 */
+	function notifyFormChange( $panel ) {
+		$panel.find( 'input[name="widget-conditions-visible"]' ).trigger( 'change' );
+	}
+
+	/**
 	 * Adjust widget margins when visibility panel is open (classic widgets screen only).
 	 */
 	function setWidgetMargin( $widget ) {
@@ -491,19 +538,7 @@
 		var $condition = $( this ).closest( 'div.condition' );
 		var $clone = $condition.clone();
 
-		$clone
-			.attr( 'data-rule-major', '' )
-			.attr( 'data-rule-minor', '' )
-			.attr( 'data-rule-has-children', '' );
-
-		$clone.find( 'select.conditions-rule-major' ).val( '' );
-		resetUrlField( $clone );
-		$clone.find( 'select.conditions-rule-minor' ).empty().prop( 'disabled', true );
-		$clone.find( '.conditions-rule-taxonomy-picker' ).hide().prop( 'disabled', true ).val( '' );
-		$clone.find( '.conditions-rule-has-children' ).hide()
-			.find( 'input[type="checkbox"]' ).prop( 'checked', false );
-		syncValueFields( $clone );
-
+		resetRule( $clone );
 		$clone.insertAfter( $condition );
 
 		resetRuleIndexes( $condition.closest( '.conditions' ) );
@@ -515,22 +550,75 @@
 
 		var $condition = $( this ).closest( 'div.condition' );
 		var $conditions = $condition.closest( '.conditions' );
+		var $panel = $condition.closest( '.widget-conditional' );
+		var $group = $condition.closest( '.condition-group' );
 		var $widget = $condition.closest( '.widget, .wp-block-legacy-widget__edit-form' );
 
-		if ( $condition.is( ':first-child' ) && $condition.is( ':last-child' ) ) {
-			$condition.find( 'select.conditions-rule-major' ).val( '' ).trigger( 'change' );
-			$widget.find( 'a.display-options' ).trigger( 'click' );
-		} else {
+		if ( ! $condition.is( ':only-child' ) ) {
 			$condition.remove();
+			resetRuleIndexes( $conditions );
+			notifyFormChange( $panel );
+			return;
 		}
 
+		// The last rule of an extra group takes the group with it.
+		if ( ! $group.is( $panel.find( '.condition-group' ).first() ) ) {
+			removeGroup( $group );
+			return;
+		}
+
+		$condition.find( 'select.conditions-rule-major' ).val( '' ).trigger( 'change' );
 		resetRuleIndexes( $conditions );
+
+		// Nothing left in the panel, so it is closed.
+		if ( 1 === $panel.find( '.condition-group' ).length ) {
+			$widget.find( 'a.display-options' ).trigger( 'click' );
+		}
+	} );
+
+	/**
+	 * Remove an extra group of rules.
+	 */
+	function removeGroup( $group ) {
+		var $panel = $group.closest( '.widget-conditional' );
+
+		$group.remove();
+		renumberGroups( $panel );
+		notifyFormChange( $panel );
+	}
+
+	// Add a group of rules: a copy of the first one, emptied.
+	$( document ).on( 'click', 'button.add-group', function( e ) {
+		e.preventDefault();
+
+		var $panel = $( this ).closest( '.widget-conditional' );
+		var $groups = $panel.find( '.condition-group' );
+		var $clone = $groups.first().clone();
+
+		$clone.find( '.condition' ).slice( 1 ).remove();
+		resetRule( $clone.find( '.condition' ) );
+		$clone.find( '.condition-top select' ).val( 'show' );
+		$clone.find( 'input.conditions-match-all' ).prop( 'checked', false );
+		$clone.removeClass( 'intersection' ).addClass( 'conjunction' );
+		$clone.find( '.condition-group-header' ).show();
+
+		$clone.insertAfter( $groups.last() );
+		resetRuleIndexes( $clone.find( '.conditions' ) );
+		renumberGroups( $panel );
+
+		$clone.find( '.condition-top select' ).trigger( 'focus' );
+	} );
+
+	// Remove a group of rules.
+	$( document ).on( 'click', 'button.delete-group', function( e ) {
+		e.preventDefault();
+		removeGroup( $( this ).closest( '.condition-group' ) );
 	} );
 
 	// Match all toggle.
 	$( document ).on( 'change', 'input.conditions-match-all', function() {
-		var $conditional = $( this ).closest( '.widget-conditional' );
-		$conditional.toggleClass( 'conjunction' ).toggleClass( 'intersection' );
+		var all = $( this ).prop( 'checked' );
+		$( this ).closest( '.condition-group' ).toggleClass( 'intersection', all ).toggleClass( 'conjunction', ! all );
 	} );
 
 	// Widget top click (classic widgets screen).

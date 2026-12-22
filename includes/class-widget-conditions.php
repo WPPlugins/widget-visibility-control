@@ -736,11 +736,10 @@ class AyudaWP_Widget_Conditions {
 			$visible_value = sanitize_text_field( wp_unslash( $_POST['widget-conditions-visible'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state, see the line above.
 		}
 
-		$hide_class        = ( empty( $visible_value ) || '0' === $visible_value ) ? 'widget-conditional-hide' : '';
-		$conjunction_class = ( ! empty( $conditions['match_all'] ) && $conditions['match_all'] ) ? 'intersection' : 'conjunction';
+		$hide_class = ( empty( $visible_value ) || '0' === $visible_value ) ? 'widget-conditional-hide' : '';
 
 		?>
-		<div class="widget-conditional <?php echo esc_attr( $hide_class . ' ' . $conjunction_class ); ?>">
+		<div class="widget-conditional <?php echo esc_attr( $hide_class ); ?>">
 			<input type="hidden" name="widget-conditions-visible" value="<?php echo esc_attr( $visible_value ); ?>" />
 			<?php if ( ! self::$widget_id_untrusted ) : // That id would be a position on the page: see $widget_id_untrusted. ?>
 				<input type="hidden" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[widget_id]' ) ); ?>" value="<?php echo esc_attr( $widget_id ); ?>" />
@@ -749,116 +748,19 @@ class AyudaWP_Widget_Conditions {
 			<?php if ( ! isset( $_POST['widget-conditions-visible'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Missing -- interface state: decides whether to print the Visibility button. ?>
 				<a href="#" class="button display-options"><?php esc_html_e( 'Visibility', 'widget-visibility-control' ); ?></a>
 			<?php endif; ?>
-			
+
 			<div class="widget-conditional-inner">
-				<div class="condition-top">
-					<?php
-					$action_select = sprintf(
-						'<select name="%s"><option value="show" %s>%s</option><option value="hide" %s>%s</option></select>',
-						esc_attr( $widget->get_field_name( 'conditions[action]' ) ),
-						selected( $conditions['action'], 'show', false ),
-						esc_html_x( 'Show', 'Widget visibility action', 'widget-visibility-control' ),
-						selected( $conditions['action'], 'hide', false ),
-						esc_html_x( 'Hide', 'Widget visibility action', 'widget-visibility-control' )
-					);
-
-					$allowed_select = array(
-						'select' => array( 'name' => array() ),
-						'option' => array(
-							'value'    => array(),
-							'selected' => array(),
-						),
-					);
-
-					printf(
-						/* translators: %s: dropdown select for show/hide action */
-						esc_html_x( '%s if:', 'Widget visibility: show/hide dropdown', 'widget-visibility-control' ),
-						wp_kses( $action_select, $allowed_select )
-					);
-					?>
-				</div>
-
-				<div class="conditions">
-					<?php foreach ( $conditions['rules'] as $rule_index => $rule ) : ?>
-						<?php
-						$rule = wp_parse_args(
-							$rule,
-							array(
-								'major'        => '',
-								'minor'        => '',
-								'has_children' => '',
-							)
-						);
-
-						// Every rule posts exactly one value, whatever its type: the
-						// list, the URL field or an empty placeholder. Rule types and
-						// values are paired by position, so a row that posted nothing
-						// would shift the values of the rows below it.
-						$is_url_rule  = ( 'url' === $rule['major'] );
-						$has_no_value = ( '' === $rule['major'] || 'always' === $rule['major'] );
-						$minor_name   = $widget->get_field_name( 'conditions[rules_minor][]' );
-						?>
-						<div class="condition" data-rule-major="<?php echo esc_attr( $rule['major'] ); ?>" data-rule-minor="<?php echo esc_attr( $rule['minor'] ); ?>" data-rule-has-children="<?php echo esc_attr( $rule['has_children'] ); ?>">
-							<div class="selection alignleft">
-								<select class="conditions-rule-major" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[rules_major][]' ) ); ?>">
-									<option value="" <?php selected( '', $rule['major'] ); ?>><?php echo esc_html_x( '-- Select --', 'Dropdown default option', 'widget-visibility-control' ); ?></option>
-									<option value="category" <?php selected( 'category', $rule['major'] ); ?>><?php esc_html_e( 'Category', 'widget-visibility-control' ); ?></option>
-									<option value="author" <?php selected( 'author', $rule['major'] ); ?>><?php esc_html_e( 'Author', 'widget-visibility-control' ); ?></option>
-									<option value="loggedin" <?php selected( 'loggedin', $rule['major'] ); ?>><?php esc_html_e( 'User', 'widget-visibility-control' ); ?></option>
-									<option value="role" <?php selected( 'role', $rule['major'] ); ?>><?php esc_html_e( 'Role', 'widget-visibility-control' ); ?></option>
-									<option value="capability" <?php selected( 'capability', $rule['major'] ); ?>><?php esc_html_e( 'Capability', 'widget-visibility-control' ); ?></option>
-									<option value="tag" <?php selected( 'tag', $rule['major'] ); ?>><?php esc_html_e( 'Tag', 'widget-visibility-control' ); ?></option>
-									<option value="date" <?php selected( 'date', $rule['major'] ); ?>><?php esc_html_e( 'Date', 'widget-visibility-control' ); ?></option>
-									<option value="page" <?php selected( 'page', $rule['major'] ); ?>><?php esc_html_e( 'Page', 'widget-visibility-control' ); ?></option>
-									<option value="url" <?php selected( 'url', $rule['major'] ); ?>><?php esc_html_e( 'URL', 'widget-visibility-control' ); ?></option>
-									<?php if ( get_taxonomies( array( '_builtin' => false ) ) ) : ?>
-										<option value="taxonomy" <?php selected( 'taxonomy', $rule['major'] ); ?>><?php esc_html_e( 'Taxonomy', 'widget-visibility-control' ); ?></option>
-									<?php endif; ?>
-									<option value="always" <?php selected( 'always', $rule['major'] ); ?>><?php esc_html_e( 'Always', 'widget-visibility-control' ); ?></option>
-								</select>
-
-								<?php echo esc_html_x( 'is', 'Condition: Page is Front page', 'widget-visibility-control' ); ?>
-
-								<select class="conditions-rule-taxonomy-picker" style="display: none;" disabled>
-									<option value=""><?php echo esc_html_x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ); ?></option>
-								</select>
-
-								<select class="conditions-rule-minor" name="<?php echo esc_attr( $minor_name ); ?>" <?php disabled( $has_no_value || $is_url_rule ); ?><?php echo $is_url_rule ? ' style="display: none;"' : ''; ?>>
-									<option value="<?php echo esc_attr( $is_url_rule ? '' : $rule['minor'] ); ?>" selected="selected"></option>
-								</select>
-
-								<input type="text" class="conditions-rule-url" name="<?php echo esc_attr( $minor_name ); ?>" value="<?php echo esc_attr( $is_url_rule ? $rule['minor'] : '' ); ?>" placeholder="shop/*" aria-label="<?php esc_attr_e( 'URL or path', 'widget-visibility-control' ); ?>" dir="ltr" autocomplete="off" spellcheck="false" <?php disabled( ! $is_url_rule ); ?><?php echo $is_url_rule ? '' : ' style="display: none;"'; ?> />
-								<span class="conditions-rule-url-help description"<?php echo $is_url_rule ? '' : ' style="display: none;"'; ?>><?php esc_html_e( 'Path or full URL. Use * as a wildcard: shop/* matches /shop/ and everything below it.', 'widget-visibility-control' ); ?></span>
-
-								<input type="hidden" class="conditions-rule-empty" name="<?php echo esc_attr( $minor_name ); ?>" value="" <?php disabled( ! $has_no_value ); ?> />
-
-								<span class="conditions-rule-has-children"<?php echo empty( $rule['has_children'] ) ? ' style="display: none;"' : ''; ?>>
-									<label>
-										<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[page_children][' . $rule_index . ']' ) ); ?>" value="has" <?php checked( $rule['has_children'], true ); ?> />
-										<?php esc_html_e( 'Include children', 'widget-visibility-control' ); ?>
-									</label>
-								</span>
-							</div>
-
-							<div class="condition-control">
-								<span class="condition-conjunction"><?php echo esc_html_x( 'or', 'Condition separator', 'widget-visibility-control' ); ?></span>
-								<span class="condition-intersection"><?php echo esc_html_x( 'and', 'Condition separator', 'widget-visibility-control' ); ?></span>
-								<div class="actions alignright">
-									<a href="#" class="delete-condition dashicons dashicons-no"><span class="screen-reader-text"><?php esc_html_e( 'Delete', 'widget-visibility-control' ); ?></span></a>
-									<a href="#" class="add-condition dashicons dashicons-plus"><span class="screen-reader-text"><?php esc_html_e( 'Add', 'widget-visibility-control' ); ?></span></a>
-								</div>
-							</div>
-						</div>
-					<?php endforeach; ?>
-				</div>
-
-				<div class="conditions">
-					<div class="condition-top">
-						<label>
-							<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( 'conditions[match_all]' ) ); ?>" value="1" class="conditions-match-all" <?php checked( $conditions['match_all'], '1' ); ?> />
-							<?php esc_html_e( 'Match all conditions', 'widget-visibility-control' ); ?>
-						</label>
-					</div>
+				<?php
+				// The widget's own rules are the first group, and the extra ones
+				// follow, numbered from 0 (1.7.0).
+				self::render_form_group( $widget, $conditions, null );
+				foreach ( $conditions['groups'] as $group_index => $group ) {
+					self::render_form_group( $widget, $group, $group_index );
+				}
+				?>
+				<div class="condition-groups-add">
+					<button type="button" class="button add-group"><?php esc_html_e( 'Add rule group', 'widget-visibility-control' ); ?></button>
+					<p class="description groups-help"><?php esc_html_e( 'With more than one group, the widget is shown only when all of them allow it.', 'widget-visibility-control' ); ?></p>
 				</div>
 
 				<?php
@@ -1012,6 +914,140 @@ class AyudaWP_Widget_Conditions {
 	}
 
 	/**
+	 * Print one group of rules of the classic form.
+	 *
+	 * Each group has its own field names, so the lists that are paired by
+	 * position (types and values) never mix the rows of two groups. The first
+	 * group keeps the names the form had before there were groups.
+	 *
+	 * @since 1.7.0
+	 * @param WP_Widget $widget Widget the form belongs to.
+	 * @param array     $group  Group in the shape form_conditions() gives.
+	 * @param int|null  $index  Position among the extra groups, or null for the first group.
+	 * @return void
+	 */
+	private static function render_form_group( $widget, $group, $index ) {
+		$base  = ( null === $index ) ? 'conditions' : 'conditions[groups][' . (int) $index . ']';
+		$class = ( '1' === $group['match_all'] ) ? 'intersection' : 'conjunction';
+		?>
+		<div class="condition-group <?php echo esc_attr( $class ); ?>">
+			<div class="condition-group-header"<?php echo null === $index ? ' style="display: none;"' : ''; ?>>
+				<span class="condition-group-separator"><?php echo esc_html_x( 'and also', 'Between two groups of rules', 'widget-visibility-control' ); ?></span>
+				<button type="button" class="button-link button-link-delete delete-group"><?php esc_html_e( 'Remove group', 'widget-visibility-control' ); ?></button>
+			</div>
+
+			<div class="condition-top">
+				<?php
+				$action_select = sprintf(
+					'<select name="%s"><option value="show" %s>%s</option><option value="hide" %s>%s</option></select>',
+					esc_attr( $widget->get_field_name( $base . '[action]' ) ),
+					selected( $group['action'], 'show', false ),
+					esc_html_x( 'Show', 'Widget visibility action', 'widget-visibility-control' ),
+					selected( $group['action'], 'hide', false ),
+					esc_html_x( 'Hide', 'Widget visibility action', 'widget-visibility-control' )
+				);
+
+				$allowed_select = array(
+					'select' => array( 'name' => array() ),
+					'option' => array(
+						'value'    => array(),
+						'selected' => array(),
+					),
+				);
+
+				printf(
+					/* translators: %s: dropdown select for show/hide action */
+					esc_html_x( '%s if:', 'Widget visibility: show/hide dropdown', 'widget-visibility-control' ),
+					wp_kses( $action_select, $allowed_select )
+				);
+				?>
+			</div>
+
+			<div class="conditions">
+				<?php foreach ( $group['rules'] as $rule_index => $rule ) : ?>
+					<?php
+					$rule = wp_parse_args(
+						$rule,
+						array(
+							'major'        => '',
+							'minor'        => '',
+							'has_children' => '',
+						)
+					);
+
+					// Every rule posts exactly one value, whatever its type: the
+					// list, the URL field or an empty placeholder. Rule types and
+					// values are paired by position, so a row that posted nothing
+					// would shift the values of the rows below it.
+					$is_url_rule  = ( 'url' === $rule['major'] );
+					$has_no_value = ( '' === $rule['major'] || 'always' === $rule['major'] );
+					$minor_name   = $widget->get_field_name( $base . '[rules_minor][]' );
+					?>
+					<div class="condition" data-rule-major="<?php echo esc_attr( $rule['major'] ); ?>" data-rule-minor="<?php echo esc_attr( $rule['minor'] ); ?>" data-rule-has-children="<?php echo esc_attr( $rule['has_children'] ); ?>">
+						<div class="selection alignleft">
+							<select class="conditions-rule-major" name="<?php echo esc_attr( $widget->get_field_name( $base . '[rules_major][]' ) ); ?>">
+								<option value="" <?php selected( '', $rule['major'] ); ?>><?php echo esc_html_x( '-- Select --', 'Dropdown default option', 'widget-visibility-control' ); ?></option>
+								<option value="category" <?php selected( 'category', $rule['major'] ); ?>><?php esc_html_e( 'Category', 'widget-visibility-control' ); ?></option>
+								<option value="author" <?php selected( 'author', $rule['major'] ); ?>><?php esc_html_e( 'Author', 'widget-visibility-control' ); ?></option>
+								<option value="loggedin" <?php selected( 'loggedin', $rule['major'] ); ?>><?php esc_html_e( 'User', 'widget-visibility-control' ); ?></option>
+								<option value="role" <?php selected( 'role', $rule['major'] ); ?>><?php esc_html_e( 'Role', 'widget-visibility-control' ); ?></option>
+								<option value="capability" <?php selected( 'capability', $rule['major'] ); ?>><?php esc_html_e( 'Capability', 'widget-visibility-control' ); ?></option>
+								<option value="tag" <?php selected( 'tag', $rule['major'] ); ?>><?php esc_html_e( 'Tag', 'widget-visibility-control' ); ?></option>
+								<option value="date" <?php selected( 'date', $rule['major'] ); ?>><?php esc_html_e( 'Date', 'widget-visibility-control' ); ?></option>
+								<option value="page" <?php selected( 'page', $rule['major'] ); ?>><?php esc_html_e( 'Page', 'widget-visibility-control' ); ?></option>
+								<option value="url" <?php selected( 'url', $rule['major'] ); ?>><?php esc_html_e( 'URL', 'widget-visibility-control' ); ?></option>
+								<?php if ( get_taxonomies( array( '_builtin' => false ) ) ) : ?>
+									<option value="taxonomy" <?php selected( 'taxonomy', $rule['major'] ); ?>><?php esc_html_e( 'Taxonomy', 'widget-visibility-control' ); ?></option>
+								<?php endif; ?>
+								<option value="always" <?php selected( 'always', $rule['major'] ); ?>><?php esc_html_e( 'Always', 'widget-visibility-control' ); ?></option>
+							</select>
+
+							<?php echo esc_html_x( 'is', 'Condition: Page is Front page', 'widget-visibility-control' ); ?>
+
+							<select class="conditions-rule-taxonomy-picker" style="display: none;" disabled>
+								<option value=""><?php echo esc_html_x( '-- Select taxonomy --', 'Taxonomy picker default', 'widget-visibility-control' ); ?></option>
+							</select>
+
+							<select class="conditions-rule-minor" name="<?php echo esc_attr( $minor_name ); ?>" <?php disabled( $has_no_value || $is_url_rule ); ?><?php echo $is_url_rule ? ' style="display: none;"' : ''; ?>>
+								<option value="<?php echo esc_attr( $is_url_rule ? '' : $rule['minor'] ); ?>" selected="selected"></option>
+							</select>
+
+							<input type="text" class="conditions-rule-url" name="<?php echo esc_attr( $minor_name ); ?>" value="<?php echo esc_attr( $is_url_rule ? $rule['minor'] : '' ); ?>" placeholder="shop/*" aria-label="<?php esc_attr_e( 'URL or path', 'widget-visibility-control' ); ?>" dir="ltr" autocomplete="off" spellcheck="false" <?php disabled( ! $is_url_rule ); ?><?php echo $is_url_rule ? '' : ' style="display: none;"'; ?> />
+							<span class="conditions-rule-url-help description"<?php echo $is_url_rule ? '' : ' style="display: none;"'; ?>><?php esc_html_e( 'Path or full URL. Use * as a wildcard: shop/* matches /shop/ and everything below it.', 'widget-visibility-control' ); ?></span>
+
+							<input type="hidden" class="conditions-rule-empty" name="<?php echo esc_attr( $minor_name ); ?>" value="" <?php disabled( ! $has_no_value ); ?> />
+
+							<span class="conditions-rule-has-children"<?php echo empty( $rule['has_children'] ) ? ' style="display: none;"' : ''; ?>>
+								<label>
+									<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( $base . '[page_children][' . $rule_index . ']' ) ); ?>" value="has" <?php checked( $rule['has_children'], true ); ?> />
+									<?php esc_html_e( 'Include children', 'widget-visibility-control' ); ?>
+								</label>
+							</span>
+						</div>
+
+						<div class="condition-control">
+							<span class="condition-conjunction"><?php echo esc_html_x( 'or', 'Condition separator', 'widget-visibility-control' ); ?></span>
+							<span class="condition-intersection"><?php echo esc_html_x( 'and', 'Condition separator', 'widget-visibility-control' ); ?></span>
+							<div class="actions alignright">
+								<a href="#" class="delete-condition dashicons dashicons-no"><span class="screen-reader-text"><?php esc_html_e( 'Delete', 'widget-visibility-control' ); ?></span></a>
+								<a href="#" class="add-condition dashicons dashicons-plus"><span class="screen-reader-text"><?php esc_html_e( 'Add', 'widget-visibility-control' ); ?></span></a>
+							</div>
+						</div>
+					</div>
+				<?php endforeach; ?>
+			</div>
+
+			<div class="condition-match">
+				<label>
+					<input type="checkbox" name="<?php echo esc_attr( $widget->get_field_name( $base . '[match_all]' ) ); ?>" value="1" class="conditions-match-all" <?php checked( $group['match_all'], '1' ); ?> />
+					<?php esc_html_e( 'Match all conditions', 'widget-visibility-control' ); ?>
+				</label>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Translated names of the devices, keyed by the stored name.
 	 *
 	 * @since 1.6.0
@@ -1075,10 +1111,8 @@ class AyudaWP_Widget_Conditions {
 	 * @return array Modified settings.
 	 */
 	public static function widget_update( $instance, $new_instance, $old_instance, $widget = null ) {
-		$conditions              = array();
-		$conditions['action']    = isset( $new_instance['conditions']['action'] ) ? sanitize_text_field( $new_instance['conditions']['action'] ) : 'show';
-		$conditions['match_all'] = ! empty( $new_instance['conditions']['match_all'] ) ? '1' : '0';
-		$conditions['rules']     = array();
+		$fields     = ( isset( $new_instance['conditions'] ) && is_array( $new_instance['conditions'] ) ) ? $new_instance['conditions'] : array();
+		$conditions = self::read_form_group( $fields );
 
 		// Whether a form came with this update is told by this field, and only by
 		// it: the Customizer also redraws a widget from the value of its setting
@@ -1090,39 +1124,25 @@ class AyudaWP_Widget_Conditions {
 		// form only if the filter gave nothing.
 		$widget_id = ( $widget instanceof WP_Widget && '' !== (string) $widget->id ) ? (string) $widget->id : $form_widget_id;
 
-		if ( isset( $new_instance['conditions']['rules_major'] ) && is_array( $new_instance['conditions']['rules_major'] ) ) {
-			foreach ( $new_instance['conditions']['rules_major'] as $index => $major_rule ) {
-				$major_rule = sanitize_text_field( $major_rule );
-				if ( empty( $major_rule ) ) {
-					continue;
+		// Extra groups of rules (1.7.0). One with no rules says nothing, so it is
+		// not stored. Where rules travel in the instance it is kept while it is
+		// being filled in, for the same reason as a URL rule without a pattern
+		// (see read_form_group()), and clean_pending_conditions() drops it.
+		$keep_unfinished = is_customize_preview() || self::$widget_id_untrusted;
+		$groups          = array();
+		if ( isset( $fields['groups'] ) && is_array( $fields['groups'] ) ) {
+			foreach ( $fields['groups'] as $group_fields ) {
+				$group = self::read_form_group( is_array( $group_fields ) ? $group_fields : array() );
+				if ( $keep_unfinished || array() !== $group['rules'] ) {
+					$groups[] = $group;
 				}
-
-				$minor_raw = isset( $new_instance['conditions']['rules_minor'][ $index ] ) ? $new_instance['conditions']['rules_minor'][ $index ] : '';
-
-				if ( 'url' === $major_rule ) {
-					// A URL pattern has its own cleaner: sanitize_text_field() deletes
-					// the percent-encoded octets of an address pasted from the browser.
-					$minor_rule = self::sanitize_url_pattern( $minor_raw );
-
-					// A URL rule without a pattern says nothing, so it is not stored.
-					// Where rules travel in the instance (the Customizer, the legacy
-					// widget block) it is kept while it is being typed: every change
-					// goes through here, and dropping the rule would make the form
-					// come back without it. It is dropped when the rules are stored,
-					// by clean_pending_conditions().
-					if ( '' === $minor_rule && ! is_customize_preview() && ! self::$widget_id_untrusted ) {
-						continue;
-					}
-				} else {
-					$minor_rule = sanitize_text_field( $minor_raw );
-				}
-
-				$conditions['rules'][] = array(
-					'major'        => $major_rule,
-					'minor'        => $minor_rule,
-					'has_children' => isset( $new_instance['conditions']['page_children'][ $index ] ),
-				);
 			}
+		}
+		if ( array() !== $groups ) {
+			$conditions['groups'] = $groups;
+		}
+		if ( ! $keep_unfinished ) {
+			$conditions = self::promote_first_group( $conditions );
 		}
 
 		// Process schedule data.
@@ -1199,7 +1219,7 @@ class AyudaWP_Widget_Conditions {
 			$has_stored  = ! $untrusted && class_exists( 'AyudaWP_WVC_Data_Manager' ) && null !== AyudaWP_WVC_Data_Manager::get_conditions( $widget_id );
 			$had_pending = is_array( $old_instance ) && array_key_exists( self::PENDING_KEY, $old_instance );
 
-			if ( $has_any ) {
+			if ( $has_any || array() !== $groups ) {
 				$instance[ self::PENDING_KEY ] = $conditions;
 			} elseif ( $has_stored || $had_pending ) {
 				// An empty set is kept on purpose: it is what says "remove the rules".
@@ -1292,6 +1312,152 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		return $instance;
+	}
+
+	/**
+	 * Read one group of rules from the fields of the classic form.
+	 *
+	 * @since 1.7.0 Taken out of widget_update(), which reads the first group and the extra ones with it.
+	 * @param array $fields The group's fields: action, match_all, rules_major, rules_minor and page_children.
+	 * @return array Group with `action`, `match_all` and `rules`.
+	 */
+	private static function read_form_group( $fields ) {
+		$group = array(
+			'action'    => self::read_action( $fields ),
+			'match_all' => ! empty( $fields['match_all'] ) ? '1' : '0',
+			'rules'     => array(),
+		);
+
+		if ( ! isset( $fields['rules_major'] ) || ! is_array( $fields['rules_major'] ) ) {
+			return $group;
+		}
+
+		foreach ( $fields['rules_major'] as $index => $major_rule ) {
+			$major_rule = sanitize_text_field( $major_rule );
+			if ( empty( $major_rule ) ) {
+				continue;
+			}
+
+			$minor_raw = isset( $fields['rules_minor'][ $index ] ) ? $fields['rules_minor'][ $index ] : '';
+
+			if ( 'url' === $major_rule ) {
+				// A URL pattern has its own cleaner: sanitize_text_field() deletes
+				// the percent-encoded octets of an address pasted from the browser.
+				$minor_rule = self::sanitize_url_pattern( $minor_raw );
+
+				// A URL rule without a pattern says nothing, so it is not stored.
+				// Where rules travel in the instance (the Customizer, the legacy
+				// widget block) it is kept while it is being typed: every change
+				// goes through here, and dropping the rule would make the form
+				// come back without it. It is dropped when the rules are stored,
+				// by clean_pending_conditions().
+				if ( '' === $minor_rule && ! is_customize_preview() && ! self::$widget_id_untrusted ) {
+					continue;
+				}
+			} else {
+				$minor_rule = sanitize_text_field( $minor_raw );
+			}
+
+			$group['rules'][] = array(
+				'major'        => $major_rule,
+				'minor'        => $minor_rule,
+				'has_children' => isset( $fields['page_children'][ $index ] ),
+			);
+		}
+
+		return $group;
+	}
+
+	/**
+	 * What a group of rules does when it matches: `hide`, or `show` for anything else.
+	 *
+	 * The one place that reads it, so the panel and the evaluator cannot give
+	 * two answers. Up to 1.6.1 the panel showed "Show if" for a missing action
+	 * and the evaluator ignored the rules.
+	 *
+	 * @since 1.7.0
+	 * @param mixed $group Group of rules, or a whole set of conditions.
+	 * @return string `show` or `hide`.
+	 */
+	public static function read_action( $group ) {
+		return ( is_array( $group ) && isset( $group['action'] ) && 'hide' === $group['action'] ) ? 'hide' : 'show';
+	}
+
+	/**
+	 * Whether a group of rules needs all of them, `1`, or any of them, `0`.
+	 *
+	 * As text, whatever it was stored as: up to 1.6.1 the panel took the number
+	 * 1 for "Match all" and the evaluator did not.
+	 *
+	 * @since 1.7.0
+	 * @param mixed $group Group of rules, or a whole set of conditions.
+	 * @return string `0` or `1`.
+	 */
+	public static function read_match_all( $group ) {
+		return ( is_array( $group ) && isset( $group['match_all'] ) && is_scalar( $group['match_all'] ) && '1' === (string) $group['match_all'] ) ? '1' : '0';
+	}
+
+	/**
+	 * The extra groups of rules a set of conditions has.
+	 *
+	 * The first group is the set itself (`action`, `match_all` and `rules`),
+	 * which is Jetpack's format and the one every version reads. The extra ones
+	 * are a list under `groups`, each with those same three keys. A widget is
+	 * shown only when every group allows it.
+	 *
+	 * Only the shape of the list is checked here, because it can come from
+	 * block markup. What is inside each group is read with read_action(),
+	 * read_match_all() and normalize_rule().
+	 *
+	 * @since 1.7.0
+	 * @param mixed $conditions Conditions, from anywhere.
+	 * @return array[] Groups, possibly none, each with an array in `rules`.
+	 */
+	public static function extra_groups( $conditions ) {
+		if ( ! is_array( $conditions ) || ! isset( $conditions['groups'] ) || ! is_array( $conditions['groups'] ) ) {
+			return array();
+		}
+
+		$groups = array();
+		foreach ( $conditions['groups'] as $group ) {
+			if ( ! is_array( $group ) ) {
+				continue;
+			}
+			if ( ! isset( $group['rules'] ) || ! is_array( $group['rules'] ) ) {
+				$group['rules'] = array();
+			}
+			$groups[] = $group;
+		}
+
+		return $groups;
+	}
+
+	/**
+	 * Put the first extra group in the place of the widget's own rules when it has none.
+	 *
+	 * Somebody can empty the first group and leave the others. Stored like
+	 * this, a set of conditions has extra groups only when it has a first one.
+	 *
+	 * @since 1.7.0
+	 * @param array $conditions Clean conditions, about to be stored.
+	 * @return array The same conditions.
+	 */
+	public static function promote_first_group( $conditions ) {
+		if ( ! empty( $conditions['rules'] ) || empty( $conditions['groups'] ) ) {
+			return $conditions;
+		}
+
+		$first = array_shift( $conditions['groups'] );
+
+		$conditions['action']    = $first['action'];
+		$conditions['match_all'] = $first['match_all'];
+		$conditions['rules']     = $first['rules'];
+
+		if ( array() === $conditions['groups'] ) {
+			unset( $conditions['groups'] );
+		}
+
+		return $conditions;
 	}
 
 	/**
@@ -1628,19 +1794,47 @@ class AyudaWP_Widget_Conditions {
 	 *
 	 * @since 1.6.1
 	 * @param mixed $conditions Rules as read.
-	 * @return array Rules with `action`, `match_all`, at least one row in `rules`, and `schedule`.
+	 * @return array Rules with `action`, `match_all`, at least one row in `rules`, `groups` and `schedule`.
 	 */
 	private static function form_conditions( $conditions ) {
 		$conditions = is_array( $conditions ) ? $conditions : array();
 
+		$form           = self::form_group( $conditions );
+		$form['groups'] = array_map( array( __CLASS__, 'form_group' ), self::extra_groups( $conditions ) );
+
+		$schedule         = ( isset( $conditions['schedule'] ) && is_array( $conditions['schedule'] ) ) ? $conditions['schedule'] : array();
+		$form['schedule'] = array(
+			'enabled'     => ! empty( $schedule['enabled'] ),
+			'action'      => ( isset( $schedule['action'] ) && in_array( $schedule['action'], array( 'show', 'hide' ), true ) ) ? $schedule['action'] : '',
+			'from'        => ( isset( $schedule['from'] ) && is_string( $schedule['from'] ) ) ? $schedule['from'] : '',
+			'to'          => ( isset( $schedule['to'] ) && is_string( $schedule['to'] ) ) ? $schedule['to'] : '',
+			'no_end_date' => ! empty( $schedule['no_end_date'] ),
+		);
+
+		$hidden_devices = self::hidden_devices( $conditions );
+		if ( array() !== $hidden_devices ) {
+			$form['hide_devices'] = $hidden_devices;
+		}
+
+		return $form;
+	}
+
+	/**
+	 * One group of rules in a shape the classic form can print.
+	 *
+	 * @since 1.7.0 Taken out of form_conditions(), where the reasons are.
+	 * @param array $group Group as read.
+	 * @return array Group with `action`, `match_all` and at least one row in `rules`.
+	 */
+	private static function form_group( $group ) {
 		$form = array(
-			'action'    => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
-			'match_all' => ( isset( $conditions['match_all'] ) && is_scalar( $conditions['match_all'] ) && '1' === (string) $conditions['match_all'] ) ? '1' : '0',
+			'action'    => self::read_action( $group ),
+			'match_all' => self::read_match_all( $group ),
 			'rules'     => array(),
 		);
 
-		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
-			foreach ( $conditions['rules'] as $rule ) {
+		if ( isset( $group['rules'] ) && is_array( $group['rules'] ) ) {
+			foreach ( $group['rules'] as $rule ) {
 				if ( ! is_array( $rule ) || ( isset( $rule['major'] ) && ! is_string( $rule['major'] ) ) || ( isset( $rule['minor'] ) && ! is_scalar( $rule['minor'] ) ) ) {
 					continue;
 				}
@@ -1662,20 +1856,6 @@ class AyudaWP_Widget_Conditions {
 			);
 		}
 
-		$schedule         = ( isset( $conditions['schedule'] ) && is_array( $conditions['schedule'] ) ) ? $conditions['schedule'] : array();
-		$form['schedule'] = array(
-			'enabled'     => ! empty( $schedule['enabled'] ),
-			'action'      => ( isset( $schedule['action'] ) && in_array( $schedule['action'], array( 'show', 'hide' ), true ) ) ? $schedule['action'] : '',
-			'from'        => ( isset( $schedule['from'] ) && is_string( $schedule['from'] ) ) ? $schedule['from'] : '',
-			'to'          => ( isset( $schedule['to'] ) && is_string( $schedule['to'] ) ) ? $schedule['to'] : '',
-			'no_end_date' => ! empty( $schedule['no_end_date'] ),
-		);
-
-		$hidden_devices = self::hidden_devices( $conditions );
-		if ( array() !== $hidden_devices ) {
-			$form['hide_devices'] = $hidden_devices;
-		}
-
 		return $form;
 	}
 
@@ -1693,33 +1873,18 @@ class AyudaWP_Widget_Conditions {
 	 * @return array Clean rules, in the shape widget_update() stores.
 	 */
 	private static function clean_pending_conditions( $conditions ) {
-		$clean = array(
-			'action'    => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
-			'match_all' => ( isset( $conditions['match_all'] ) && '1' === $conditions['match_all'] ) ? '1' : '0',
-			'rules'     => array(),
-		);
-
-		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
-			foreach ( $conditions['rules'] as $rule ) {
-				$rule = self::normalize_rule( $rule );
-				if ( null === $rule ) {
-					continue;
-				}
-
-				$major = sanitize_key( $rule['major'] );
-				$minor = ( 'url' === $major ) ? self::sanitize_url_pattern( $rule['minor'] ) : sanitize_text_field( $rule['minor'] );
-
-				if ( '' === $major || ( 'url' === $major && '' === $minor ) ) {
-					continue;
-				}
-
-				$clean['rules'][] = array(
-					'major'        => $major,
-					'minor'        => $minor,
-					'has_children' => ! empty( $rule['has_children'] ),
-				);
+		$clean  = self::clean_group( $conditions );
+		$groups = array();
+		foreach ( self::extra_groups( $conditions ) as $group ) {
+			$group = self::clean_group( $group );
+			if ( array() !== $group['rules'] ) {
+				$groups[] = $group;
 			}
 		}
+		if ( array() !== $groups ) {
+			$clean['groups'] = $groups;
+		}
+		$clean = self::promote_first_group( $clean );
 
 		// Same shape process_schedule_data() gives when nothing is scheduled.
 		$clean['schedule'] = array(
@@ -1749,6 +1914,47 @@ class AyudaWP_Widget_Conditions {
 		$hidden_devices = self::hidden_devices( $conditions );
 		if ( array() !== $hidden_devices ) {
 			$clean['hide_devices'] = $hidden_devices;
+		}
+
+		return $clean;
+	}
+
+	/**
+	 * Rebuild one group of rules, leaving out what is not a usable rule.
+	 *
+	 * @since 1.7.0 Taken out of clean_pending_conditions(), where the reasons are.
+	 * @param array $group Group as found in the instance.
+	 * @return array Group with `action`, `match_all` and `rules`.
+	 */
+	private static function clean_group( $group ) {
+		$clean = array(
+			'action'    => self::read_action( $group ),
+			'match_all' => self::read_match_all( $group ),
+			'rules'     => array(),
+		);
+
+		if ( ! isset( $group['rules'] ) || ! is_array( $group['rules'] ) ) {
+			return $clean;
+		}
+
+		foreach ( $group['rules'] as $rule ) {
+			$rule = self::normalize_rule( $rule );
+			if ( null === $rule ) {
+				continue;
+			}
+
+			$major = sanitize_key( $rule['major'] );
+			$minor = ( 'url' === $major ) ? self::sanitize_url_pattern( $rule['minor'] ) : sanitize_text_field( $rule['minor'] );
+
+			if ( '' === $major || ( 'url' === $major && '' === $minor ) ) {
+				continue;
+			}
+
+			$clean['rules'][] = array(
+				'major'        => $major,
+				'minor'        => $minor,
+				'has_children' => ! empty( $rule['has_children'] ),
+			);
 		}
 
 		return $clean;
@@ -1976,8 +2182,8 @@ class AyudaWP_Widget_Conditions {
 	/**
 	 * Whether a set of conditions says anything at all.
 	 *
-	 * Rules, a schedule, or devices to hide on. Since 1.6.0 a widget can have
-	 * only the last, so every place that decides whether to store, import or
+	 * Rules, in the first group or in an extra one, a schedule, or devices to
+	 * hide on. Since 1.6.0 a widget can have only the last, so every place that decides whether to store, import or
 	 * evaluate a set of conditions asks this, and not only for rules and
 	 * schedule.
 	 *
@@ -1990,9 +2196,20 @@ class AyudaWP_Widget_Conditions {
 			return false;
 		}
 
-		return ! empty( $conditions['rules'] )
+		if ( ! empty( $conditions['rules'] )
 			|| ! empty( $conditions['schedule']['action'] )
-			|| array() !== self::hidden_devices( $conditions );
+			|| array() !== self::hidden_devices( $conditions ) ) {
+			return true;
+		}
+
+		// Extra groups of rules, which may be all there is (1.7.0).
+		foreach ( self::extra_groups( $conditions ) as $group ) {
+			if ( array() !== $group['rules'] ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -2351,15 +2568,39 @@ class AyudaWP_Widget_Conditions {
 			return false;
 		}
 
-		// If no visibility rules, only schedule matters (which already passed).
-		if ( empty( $conditions['rules'] ) || ! is_array( $conditions['rules'] ) ) {
+		// The widget's own rules, and then every extra group (1.7.0): the first
+		// one that does not allow it settles the matter.
+		if ( ! self::group_allows( $conditions ) ) {
+			return false;
+		}
+
+		foreach ( self::extra_groups( $conditions ) as $group ) {
+			if ( ! self::group_allows( $group ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a group of rules lets the widget be shown.
+	 *
+	 * A group with nothing to evaluate does not object.
+	 *
+	 * @since 1.7.0 Taken out of filter_widget_check_conditions().
+	 * @param mixed $group Group of rules, or a whole set of conditions for its first group.
+	 * @return bool True if the group allows the widget.
+	 */
+	private static function group_allows( $group ) {
+		if ( ! is_array( $group ) || empty( $group['rules'] ) || ! is_array( $group['rules'] ) ) {
 			return true;
 		}
 
 		// Rules can come from block markup, which nothing validated on the way
 		// in. Whatever is not a usable rule is left out, as if it was not there.
 		$rules = array();
-		foreach ( $conditions['rules'] as $rule ) {
+		foreach ( $group['rules'] as $rule ) {
 			$rule = self::normalize_rule( $rule );
 			if ( null !== $rule ) {
 				$rules[] = $rule;
@@ -2373,6 +2614,7 @@ class AyudaWP_Widget_Conditions {
 		// Cache for visibility rules only (not schedule - schedule is time-based and shouldn't be cached).
 		static $condition_result_cache = array();
 
+		$match_all        = '1' === self::read_match_all( $group );
 		$condition_result = false;
 
 		foreach ( $rules as $rule ) {
@@ -2395,23 +2637,13 @@ class AyudaWP_Widget_Conditions {
 				}
 			}
 
-			if ( isset( $conditions['match_all'] ) && '1' === $conditions['match_all'] && ! $condition_result ) {
-				break;
-			} elseif ( ( empty( $conditions['match_all'] ) || '1' !== $conditions['match_all'] ) && $condition_result ) {
+			// One miss settles "all of them", and one match settles "any of them".
+			if ( $match_all !== (bool) $condition_result ) {
 				break;
 			}
 		}
 
-		$action = isset( $conditions['action'] ) ? $conditions['action'] : '';
-
-		if (
-			( 'show' === $action && ! $condition_result ) ||
-			( 'hide' === $action && $condition_result )
-		) {
-			return false;
-		}
-
-		return true;
+		return ( 'hide' === self::read_action( $group ) ) ? ! $condition_result : (bool) $condition_result;
 	}
 
 	/**
@@ -2432,6 +2664,13 @@ class AyudaWP_Widget_Conditions {
 		}
 
 		$rule['minor'] = (string) $minor;
+
+		// A row where no type was chosen is unfinished. The classic form never
+		// stored one, but the block editor keeps it in the block as soon as
+		// "Add new rule" is clicked, and up to 1.6.1 it hid the block (1.7.0).
+		if ( '' === trim( $rule['major'] ) ) {
+			return null;
+		}
 
 		// A URL rule whose pattern is still empty is unfinished, not a rule that
 		// never matches: left in, it would hide a widget set to "show if".

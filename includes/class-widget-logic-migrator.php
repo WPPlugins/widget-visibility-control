@@ -318,6 +318,10 @@ class AyudaWP_WVC_Widget_Logic_Migrator {
 							'match_all' => $parse['match_all'],
 							'_source'   => 'widget-logic',
 						);
+						// What does not fit in one group of rules comes in several (1.7.0).
+						if ( ! empty( $parse['groups'] ) ) {
+							$conditions['groups'] = $parse['groups'];
+						}
 						// wp_is_mobile() comes as devices to hide on (1.6.0).
 						if ( ! empty( $parse['hide_devices'] ) ) {
 							$conditions['hide_devices'] = AyudaWP_Widget_Conditions::sanitize_hidden_devices( $parse['hide_devices'] );

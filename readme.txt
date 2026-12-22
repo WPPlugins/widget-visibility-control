@@ -4,7 +4,7 @@ Tags: widget logic, widget options, widget visibility, conditional widgets, jetp
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,6 +31,7 @@ This plugin gives you control over where your widgets appear:
 * **Date archives** - Target daily, monthly, or yearly archives
 * **Post type support** - Works with custom post types and their archives
 * **Device targeting** - Hide a widget on mobile, tablet or desktop, by screen width. Works with page caches
+* **Rule groups** - Combine AND and OR in the same widget: "on the front page or the blog, and also only for logged-in users"
 * **Time scheduling** - Schedule widgets to appear only during specific date and time ranges. Perfect for promotional banners, seasonal offers, holiday announcements, flash sales, event countdowns, and time-limited content
 * **JSON export and restore** - Download all your visibility rules as a file and load them back when you need them, merging into the current setup or replacing it
 
@@ -40,7 +41,7 @@ Create sophisticated visibility rules by combining multiple conditions:
 
 * Use **OR logic** - Show if ANY condition matches
 * Use **AND logic** - Show only if ALL conditions match
-* Mix and match - Create exactly the rules you need
+* Use **rule groups** - Mix both: each group has its own show/hide, rules and logic, and the widget is shown only when all of its groups allow it
 
 = Built for Performance =
 
@@ -153,6 +154,17 @@ On deactivation, your rules are preserved for when you reactivate. On uninstall,
 
 Yes. You can add multiple conditions and choose whether ALL conditions must match (AND logic) or just ONE condition needs to match (OR logic).
 
+= How do I mix AND and OR in the same widget? =
+
+With **Add rule group**, in the widget's Visibility panel. Each group has its own show/hide, its own rules and its own "match all", and the widget is shown only when all of its groups allow it.
+
+For example, to show a widget on the front page or on the blog, but only to logged-in users:
+
+* First group: **Show** if Page is Front page, or Page is Posts page
+* Second group: **Show** if User is Logged In
+
+A group can also hide. "Hide if Page is Search results" as a second group takes the search page out of whatever the first group shows.
+
 = Does this plugin slow down my site? =
 
 No. The plugin is optimized for performance with intelligent caching. Assets only load on admin widget screens, and frontend checks are minimal and cached.
@@ -209,7 +221,17 @@ Checks on the current address are translated into URL rules: `strpos()`, `stripo
 
 `wp_is_mobile()`, alone or joined with AND, becomes "hidden on desktop", and its negation "hidden on mobile and tablet". It is not the same test: Widget Logic asked the browser, this plugin looks at the screen width.
 
-Combinations using only AND or only OR are supported. What still cannot be translated automatically: mixed AND/OR expressions, a negated condition combined with a positive one, `wp_is_mobile()` inside an OR, regular expressions, code reading post meta or any variable other than `$_SERVER['REQUEST_URI']`, and custom functions. For those the importer tells you why and asks what to do with that widget.
+Mixed AND/OR expressions, and a negated condition joined with AND to a positive one, are split into rule groups: `is_home() && !is_paged()` becomes "show on the blog" and also "hide on page 2 and beyond".
+
+What still cannot be translated automatically:
+
+* a negated condition joined with OR to a positive one, like `is_home() || !is_page( 5 )`
+* `wp_is_mobile()` inside an OR
+* regular expressions and custom functions
+* code reading post meta, or any variable other than `$_SERVER['REQUEST_URI']`
+* expressions so long that they would need more than ten groups
+
+For those the importer tells you why and asks what to do with that widget.
 
 = How does the URL rule work? =
 
@@ -274,33 +296,22 @@ Not yet. Widget Options stores its visibility data in a format that's very diffe
 
 == Changelog ==
 
-= 1.6.1 =
-Tested with WordPress 7.2. Importing rules from a file now works on Windows servers and on sites that write files through FTP, plus small fixes in the widget editors.
+= 1.7.0 =
+Rule groups: combine AND and OR in the same widget or block. The Widget Logic importer uses them to translate many expressions it used to leave to you. Earlier versions ignore the extra groups if you go back.
 
-* Improved: Tested with WordPress 7.2.
-* Fix: Importing rules from a JSON file did not work on Windows servers (Laragon, XAMPP, IIS). The path of the uploaded file lost its backslashes on the way, and the import answered that no file had been uploaded.
-* Fix: Importing rules from a JSON file could also fail on sites where WordPress writes files through FTP, saying the file could not be read. The uploaded file is now read directly.
-* Fix: With plain permalinks or a custom REST API prefix, the editor preview of blocks rendered by the server (Calendar, RSS, Latest Comments and the like) failed to load once they had visibility rules.
-* Fix: When a widget refused to save its own settings, its visibility rules were saved or removed anyway. They now stay as they were, like the rest of the widget.
-* Fix: Visibility rules stored inside a widget in a shape this plugin does not write, by hand or by another plugin, could stop the classic widget form with a PHP error. The form now shows the rules it can use and leaves out the ones that never applied.
-
-= 1.6.0 =
-Hide widgets on mobile, tablet or desktop. Fixes the rules of a classic widget edited in the block widgets screen being saved on another widget. Requires WordPress 6.2.
-
-* New: Hide a widget or a block on mobile, tablet or desktop, with three checkboxes in its Visibility panel. It goes by screen width, with the widths WordPress uses (mobile up to 480px, tablet up to 782px, or the ones your theme sets; adjustable with the `ayudawp_wvc_device_breakpoints` filter), so it works with page caches. It adds up with the other rules, and the widget is still in the page and only hidden from view, except when it is hidden on all three: then it is not sent at all.
-* New: The Widget Logic importer translates `wp_is_mobile()`, alone or joined with AND, as hidden on desktop, and its negation as hidden on mobile and tablet. It is not the same test, and the importer says so: Widget Logic asked the browser, this plugin looks at the screen width.
-* New: The Import / Export tab lists the rules saved for widgets that no longer exist, either deleted or affected by the fix below, and lets you delete them.
-* Improved: When a classic widget is selected in the block-based widgets screen, the right sidebar says where its visibility rules are: in the widget itself, at the end of its settings.
-* Improved: WordPress 6.2 or later is now required.
-* Fix: In the block-based widgets screen, the rules of a classic widget could be saved on another widget. The screen numbers classic widgets by their position on the page and the plugin saved with that number, so as soon as a widget of another type sat in between, editing one widget could overwrite or delete the rules of another one that nobody touched. Rules are now saved on the widget being edited. Rules already overwritten cannot be recovered: check the rules of the widgets you edited in that screen.
-* Fix: In the Customizer with block-based widgets, the rules of a classic widget were saved as soon as they changed, without waiting for Publish, and under the wrong widget for the same reason. They are now shown in the widget's own panel and saved when you publish.
+* New: Rule groups. A widget or a block can have several groups of rules, each with its own show/hide, rules and "match all", and it is shown only when all of its groups allow it. "On the front page or the blog, and also only for logged-in users" no longer needs two copies of the widget. Available in classic widgets, in block widgets and in the Customizer. The rules you already have stay as they are, as the first group.
+* New: The Widget Logic importer splits into groups the expressions that do not fit in a single one: AND mixed with OR, a negated condition next to a positive one, or a list of values joined with AND. Until now it asked you to decide.
+* Improved: The JSON export and restore include the groups. Versions before 1.7.0 do not know them: a file with groups restored there, or a site that goes back to one of them, only applies the first group of each widget.
+* Fix: In classic widgets, removing one of several rules did not count as a change, so the Save button stayed disabled until something else was edited.
+* Fix: In blocks, a rule whose type had not been chosen yet counted as a rule that never matches, and could hide the block. It is now ignored, as in classic widgets, so a block that was hidden only for that reason will be shown.
+* Fix: Rules written by hand or by another plugin with no show or hide, or with one this plugin does not know, were ignored by the site while the form showed them as "show". The same went for "match all" written as a number. The site now does what the form shows.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/widget-visibility-control/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.6.1 =
-Tested with WordPress 7.2. Importing rules from a file now works on Windows servers and on sites that write files through FTP, plus small fixes in the widget editors.
+= 1.7.0 =
+Rule groups: combine AND and OR in the same widget or block. The Widget Logic importer uses them to translate many expressions it used to leave to you. Earlier versions ignore the extra groups if you go back.
 
 == Support ==
 

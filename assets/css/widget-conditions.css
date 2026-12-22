@@ -150,11 +150,11 @@
 	display: none;
 }
 
-.widget-conditional.conjunction .condition-intersection {
+.widget-conditional .condition-group.conjunction .condition-intersection {
 	display: none;
 }
 
-.widget-conditional.intersection .condition-conjunction {
+.widget-conditional .condition-group.intersection .condition-conjunction {
 	display: none;
 }
 
@@ -214,18 +214,56 @@
    Match All Conditions
    ========================================================================== */
 
-.widget-conditional .conditions:last-child {
-	margin-bottom: 0;
+.widget-conditional .conditions-match-all {
+	margin-inline-end: 6px;
 }
 
-.widget-conditional .conditions:last-child .condition-top {
-	margin-bottom: 0;
-	padding-top: 8px;
+/* ==========================================================================
+   Rule Groups (1.7.0)
+   ========================================================================== */
+
+.widget-conditional .condition-group {
+	margin-bottom: 12px;
+}
+
+.widget-conditional .condition-group-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 18px 0 12px;
+}
+
+/* A line on both sides of the separator, so two groups read as two. */
+.widget-conditional .condition-group-separator {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	font-weight: 600;
+	font-size: 12px;
+	color: #1e1e1e;
+}
+
+.widget-conditional .condition-group-separator::before,
+.widget-conditional .condition-group-separator::after {
+	content: "";
+	flex: 1;
 	border-top: 1px solid #dcdcde;
 }
 
-.widget-conditional .conditions-match-all {
-	margin-inline-end: 6px;
+.widget-conditional .condition-group-separator::before {
+	flex: 0 0 12px;
+}
+
+.widget-conditional .condition-group-header .delete-group {
+	flex: 0 0 auto;
+	font-size: 12px;
+}
+
+.widget-conditional .groups-help {
+	margin: 8px 0 0;
+	font-size: 11px;
+	color: #757575;
 }
 
 /* ==========================================================================

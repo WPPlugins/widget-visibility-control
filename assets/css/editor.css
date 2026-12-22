@@ -77,6 +77,32 @@
 	margin-bottom: 12px;
 }
 
+/* Rule groups (1.7.0) */
+.wvc-group {
+	margin-bottom: 16px;
+}
+
+.wvc-group-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 12px;
+	padding-top: 16px;
+	border-top: 1px solid #dcdcde;
+}
+
+.wvc-group-separator {
+	font-weight: 600;
+	color: #1e1e1e;
+}
+
+.wvc-groups-help {
+	margin: 8px 0 0;
+	font-size: 12px;
+	color: #757575;
+}
+
 .wvc-select select option:disabled {
 	font-weight: 600;
 	color: #1e1e1e;

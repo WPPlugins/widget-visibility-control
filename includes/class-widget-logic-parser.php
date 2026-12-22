@@ -35,6 +35,24 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	const MAX_LIST_ITEMS = 100;
 
 	/**
+	 * Most clauses an expression may be written as while it is split into groups.
+	 *
+	 * Turning an OR of ANDs into an AND of ORs multiplies, so a long enough
+	 * expression has to be refused before it fills the memory. High enough for a
+	 * negated list with every value it admits.
+	 *
+	 * @since 1.7.0
+	 */
+	const MAX_CLAUSES = 200;
+
+	/**
+	 * Most groups of rules a widget is imported with.
+	 *
+	 * @since 1.7.0
+	 */
+	const MAX_GROUPS = 10;
+
+	/**
 	 * Maximum length of the text a URL check looks for.
 	 *
 	 * @since 1.5.0
@@ -77,6 +95,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 *     @type string $reason     Human-readable reason when status is not 'ok'.
 	 *     @type string $original   Echoed input (after light normalization) for UI display.
 	 *     @type array  $hide_devices Devices to hide on, from wp_is_mobile() (since 1.6.0). Usually empty.
+	 *     @type array  $groups     Extra groups of rules, each with action, match_all and rules (since 1.7.0). Usually empty.
 	 * }
 	 */
 	public static function parse( $logic ) {
@@ -88,6 +107,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			'reason'       => '',
 			'original'     => is_string( $logic ) ? $logic : '',
 			'hide_devices' => array(),
+			'groups'       => array(),
 		);
 
 		if ( ! is_string( $logic ) ) {
@@ -148,6 +168,10 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 			$result['action']    = $resolved['action'];
 			$result['match_all'] = $resolved['match_all'];
 			$result['rules']     = $resolved['rules'];
+
+			if ( ! empty( $resolved['groups'] ) ) {
+				$result['groups'] = $resolved['groups'];
+			}
 
 			if ( ! empty( $resolved['hide_devices'] ) ) {
 				$result['hide_devices'] = $resolved['hide_devices'];
@@ -1003,7 +1027,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 
 		// First pass: translate the tree as it is, keeping every condition positive.
 		$direct = self::rules_from_tree( $ast, false );
-		if ( 'ok' === $direct['status'] ) {
+		if ( null !== $direct ) {
 			return $direct;
 		}
 
@@ -1012,89 +1036,381 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 		$negated = self::negate_tree( $ast );
 		if ( null !== $negated ) {
 			$flipped = self::rules_from_tree( $negated, true );
-			if ( 'ok' === $flipped['status'] ) {
+			if ( null !== $flipped ) {
 				return $flipped;
 			}
 		}
 
-		return $direct;
+		// Third pass (1.7.0): it does not fit in one group of rules, so it is
+		// split into several. This pass is also the one that says why not.
+		return self::groups_from_tree( $ast );
 	}
 
 	/**
-	 * Translate an AST whose conditions are all positive into a rules array.
+	 * Translate an AST whose conditions are all positive into one group of rules.
 	 *
 	 * When $negated is true the caller has already applied De Morgan, so the
 	 * widget must be hidden when the conditions match instead of shown.
 	 *
 	 * @since 1.4.0
+	 * @since 1.7.0 Returns null for what does not fit in one group, and gives no reason:
+	 *              groups_from_tree() tries next and gives it.
 	 *
 	 * @param array $ast     AST node (call, not-of-call, and, or).
 	 * @param bool  $negated Whether the original expression was the negation of this tree.
-	 * @return array Result array with status ok or unsupported.
+	 * @return array|null Result array with status ok, or null.
 	 */
 	private static function rules_from_tree( $ast, $negated ) {
-		$action = $negated ? 'hide' : 'show';
+		$is_list   = ( 'and' === $ast['type'] || 'or' === $ast['type'] );
+		$leaves    = $is_list ? $ast['children'] : array( $ast );
+		$rules     = array();
 
-		if ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
-			// The conjunction is read straight from this tree: when the caller
-			// applied De Morgan, negate_tree() already swapped AND and OR.
-			$match_all = ( 'and' === $ast['type'] ) ? '1' : '0';
-			$leaves    = $ast['children'];
+		// The conjunction is read straight from this tree: when the caller
+		// applied De Morgan, negate_tree() already swapped AND and OR.
+		$match_all = ( 'and' === $ast['type'] ) ? '1' : '0';
 
-			foreach ( $leaves as $leaf ) {
-				if ( 'and' === $leaf['type'] || 'or' === $leaf['type'] ) {
-					return array(
-						'status' => 'unsupported',
-						'reason' => __( 'This rule mixes AND and OR. A widget can only use one of the two at a time.', 'widget-visibility-control' ),
-					);
-				}
+		foreach ( $leaves as $leaf ) {
+			// Also null for an AND or an OR inside this one.
+			$leaf_rules = self::leaf_to_rules( $leaf );
+			if ( null === $leaf_rules ) {
+				return null;
 			}
-
-			$rules = array();
-			foreach ( $leaves as $leaf ) {
-				$leaf_rules = self::leaf_to_rules( $leaf );
-				if ( null === $leaf_rules ) {
-					return array(
-						'status' => 'unsupported',
-						'reason' => self::describe_unsupported_leaf( $leaf ),
-					);
-				}
-				$rules = array_merge( $rules, $leaf_rules );
-			}
-
-			// A list of values expands to several rules joined with OR, so it
-			// cannot live inside a condition that ends up joined with AND: the
-			// stored format keeps a single AND/OR switch for the whole widget.
-			if ( '1' === $match_all && count( $rules ) > count( $leaves ) ) {
-				return array(
-					'status' => 'unsupported',
-					'reason' => __( 'This rule uses a list of values inside an AND condition, which cannot be stored yet.', 'widget-visibility-control' ),
-				);
-			}
-
-			return array(
-				'status'    => 'ok',
-				'action'    => $action,
-				'match_all' => $match_all,
-				'rules'     => $rules,
-			);
+			$rules = array_merge( $rules, $leaf_rules );
 		}
 
-		// Single leaf at root.
-		$rules = self::leaf_to_rules( $ast );
-		if ( null === $rules ) {
-			return array(
-				'status' => 'unsupported',
-				'reason' => self::describe_unsupported_leaf( $ast ),
-			);
+		// A list of values expands to several rules joined with OR, so it cannot
+		// live inside a group joined with AND: it needs a group of its own.
+		if ( '1' === $match_all && count( $rules ) > count( $leaves ) ) {
+			return null;
 		}
 
 		return array(
 			'status'    => 'ok',
-			'action'    => $action,
-			'match_all' => '0',
+			'action'    => $negated ? 'hide' : 'show',
+			'match_all' => $match_all,
 			'rules'     => $rules,
 		);
+	}
+
+	/**
+	 * Translate an expression into several groups of rules.
+	 *
+	 * Groups are joined with AND, so the expression is first written as an AND
+	 * of clauses, each one an OR of conditions that may be negated (its
+	 * conjunctive normal form). Two kinds of clause can be stored:
+	 *
+	 * - `A or B`, all positive: a group that shows if any matches.
+	 * - `not A or not B`, all negated: a group that hides if all match.
+	 *
+	 * And the clauses with a single condition are put together: the positive
+	 * ones in one group that shows if all match, the negated ones in another
+	 * that hides if any does. A clause that mixes both kinds has no group that
+	 * says it, and is reported.
+	 *
+	 * @since 1.7.0
+	 * @param array $ast AST node, after collapse_nots().
+	 * @return array Result array: ok, always_show or unsupported.
+	 */
+	private static function groups_from_tree( $ast ) {
+		$leaf = self::find_unsupported_leaf( $ast );
+		if ( null !== $leaf ) {
+			return array(
+				'status' => 'unsupported',
+				'reason' => self::describe_unsupported_leaf( $leaf ),
+			);
+		}
+
+		$too_long = array(
+			'status' => 'unsupported',
+			'reason' => __( 'This rule is too long to be split into groups.', 'widget-visibility-control' ),
+		);
+
+		$clauses = self::clauses_from_tree( $ast, false );
+		if ( null === $clauses ) {
+			return $too_long;
+		}
+		$clauses = self::simplify_clauses( $clauses );
+
+		// Always true: every clause had a condition and its opposite.
+		if ( empty( $clauses ) ) {
+			return array(
+				'status' => 'always_show',
+				'reason' => '',
+			);
+		}
+
+		$groups       = array();
+		$all_positive = null;
+		$all_negated  = null;
+
+		foreach ( $clauses as $clause ) {
+			// Never true: the rest does not matter.
+			if ( empty( $clause ) ) {
+				return array(
+					'status'    => 'ok',
+					'action'    => 'hide',
+					'match_all' => '0',
+					'rules'     => array( self::rule( 'always', '' ) ),
+				);
+			}
+
+			$clause = self::same_sign( $clause );
+			if ( null === $clause ) {
+				return array(
+					'status' => 'unsupported',
+					'reason' => __( 'This rule joins a negated condition and a positive one with OR, which cannot be stored.', 'widget-visibility-control' ),
+				);
+			}
+
+			$negated = $clause[0]['negated'];
+			$rules   = array();
+			foreach ( $clause as $literal ) {
+				$rules[] = $literal['rule'];
+			}
+
+			if ( count( $rules ) > 1 ) {
+				$groups[] = array(
+					'action'    => $negated ? 'hide' : 'show',
+					'match_all' => $negated ? '1' : '0',
+					'rules'     => $rules,
+				);
+				continue;
+			}
+
+			if ( $negated ) {
+				if ( null === $all_negated ) {
+					$all_negated = count( $groups );
+					$groups[]    = array(
+						'action'    => 'hide',
+						'match_all' => '0',
+						'rules'     => array(),
+					);
+				}
+				$groups[ $all_negated ]['rules'][] = $rules[0];
+			} else {
+				if ( null === $all_positive ) {
+					$all_positive = count( $groups );
+					$groups[]     = array(
+						'action'    => 'show',
+						'match_all' => '0',
+						'rules'     => array(),
+					);
+				}
+				$groups[ $all_positive ]['rules'][] = $rules[0];
+
+				if ( count( $groups[ $all_positive ]['rules'] ) > 1 ) {
+					$groups[ $all_positive ]['match_all'] = '1';
+				}
+			}
+		}
+
+		if ( count( $groups ) > self::MAX_GROUPS ) {
+			return $too_long;
+		}
+
+		$first = array_shift( $groups );
+
+		return array(
+			'status'    => 'ok',
+			'action'    => $first['action'],
+			'match_all' => $first['match_all'],
+			'rules'     => $first['rules'],
+			'groups'    => $groups,
+		);
+	}
+
+	/**
+	 * The first condition of an expression that has no rule, if there is any.
+	 *
+	 * @since 1.7.0
+	 * @param array $ast AST node.
+	 * @return array|null The AST node of the condition, or null when all of them can be translated.
+	 */
+	private static function find_unsupported_leaf( $ast ) {
+		if ( 'bool' === $ast['type'] ) {
+			return null;
+		}
+
+		$children = array();
+		if ( 'not' === $ast['type'] ) {
+			$children = array( $ast['child'] );
+		} elseif ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
+			$children = $ast['children'];
+		} else {
+			return empty( self::leaf_to_rules( $ast ) ) ? $ast : null;
+		}
+
+		foreach ( $children as $child ) {
+			$leaf = self::find_unsupported_leaf( $child );
+			if ( null !== $leaf ) {
+				return $leaf;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Write an expression as an AND of clauses, each an OR of conditions.
+	 *
+	 * A clause is a list of conditions keyed so that a repeated one is there
+	 * once. No clauses is always true, and an empty clause never true.
+	 *
+	 * @since 1.7.0
+	 * @param array $ast     AST node, with a rule for every condition: see find_unsupported_leaf().
+	 * @param bool  $negated Whether the node is under a negation.
+	 * @return array[]|null Clauses, or null when there are too many.
+	 */
+	private static function clauses_from_tree( $ast, $negated ) {
+		if ( 'not' === $ast['type'] ) {
+			return self::clauses_from_tree( $ast['child'], ! $negated );
+		}
+
+		if ( 'bool' === $ast['type'] ) {
+			return ( (bool) $ast['value'] !== $negated ) ? array() : array( array() );
+		}
+
+		if ( 'and' === $ast['type'] || 'or' === $ast['type'] ) {
+			$parts = array();
+			foreach ( $ast['children'] as $child ) {
+				$clauses = self::clauses_from_tree( $child, $negated );
+				if ( null === $clauses ) {
+					return null;
+				}
+				$parts[] = $clauses;
+			}
+
+			// De Morgan: under a negation, AND and OR change places.
+			$joined_with_and = ( 'and' === $ast['type'] ) !== $negated;
+			return self::join_clauses( $parts, $joined_with_and );
+		}
+
+		// A condition. A list of values is an OR of several rules.
+		$rules = self::leaf_to_rules( $ast );
+		$parts = array();
+		foreach ( $rules as $rule ) {
+			// is_page( 5 ) and is_tree( 5 ) differ only in has_children, so it is part of the key.
+			$key     = ( $negated ? '!' : '' ) . $rule['major'] . ':' . $rule['has_children'] . ':' . $rule['minor'];
+			$parts[] = array(
+				array(
+					$key => array(
+						'rule'    => $rule,
+						'negated' => $negated,
+					),
+				),
+			);
+		}
+
+		return self::join_clauses( $parts, $negated );
+	}
+
+	/**
+	 * Join lists of clauses with AND or with OR.
+	 *
+	 * @since 1.7.0
+	 * @param array[] $parts           Lists of clauses.
+	 * @param bool    $joined_with_and True for AND, false for OR.
+	 * @return array[]|null Clauses, or null when there are too many.
+	 */
+	private static function join_clauses( $parts, $joined_with_and ) {
+		$clauses = $joined_with_and ? array() : array( array() );
+
+		foreach ( $parts as $part ) {
+			$total = $joined_with_and ? count( $clauses ) + count( $part ) : count( $clauses ) * count( $part );
+			if ( $total > self::MAX_CLAUSES ) {
+				return null;
+			}
+
+			if ( $joined_with_and ) {
+				$clauses = array_merge( $clauses, $part );
+				continue;
+			}
+
+			// Distribute: each clause so far, with each one of this part.
+			$product = array();
+			foreach ( $clauses as $left ) {
+				foreach ( $part as $right ) {
+					$product[] = $left + $right;
+				}
+			}
+			$clauses = $product;
+		}
+
+		return $clauses;
+	}
+
+	/**
+	 * Drop the clauses that add nothing.
+	 *
+	 * One with a condition and its opposite is always true, and one that
+	 * contains another whole clause is true whenever that one is.
+	 *
+	 * @since 1.7.0
+	 * @param array[] $clauses Clauses.
+	 * @return array[] The ones that say something, in the same order.
+	 */
+	private static function simplify_clauses( $clauses ) {
+		$kept = array();
+
+		foreach ( $clauses as $clause ) {
+			foreach ( array_keys( $clause ) as $key ) {
+				if ( isset( $clause[ '!' . $key ] ) ) {
+					continue 2;
+				}
+			}
+			$kept[] = $clause;
+		}
+
+		foreach ( $kept as $i => $clause ) {
+			foreach ( $kept as $j => $other ) {
+				// Of two that are the same, the first one stays.
+				if ( $i !== $j && ! array_diff_key( $other, $clause ) && ( count( $other ) < count( $clause ) || $j < $i ) ) {
+					unset( $kept[ $i ] );
+					break;
+				}
+			}
+		}
+
+		return array_values( $kept );
+	}
+
+	/**
+	 * The conditions of a clause, all positive or all negated, or null if they are not.
+	 *
+	 * Being logged in is the one condition with a rule for its opposite, so it
+	 * takes the side of the others.
+	 *
+	 * @since 1.7.0
+	 * @param array $clause Clause with at least one condition.
+	 * @return array[]|null List of conditions with the same `negated`, or null.
+	 */
+	private static function same_sign( $clause ) {
+		$sign = null;
+		foreach ( $clause as $literal ) {
+			if ( 'loggedin' === $literal['rule']['major'] ) {
+				continue;
+			}
+			if ( null !== $sign && $sign !== $literal['negated'] ) {
+				return null;
+			}
+			$sign = $literal['negated'];
+		}
+
+		// Only about being logged in: said with a positive rule.
+		$sign   = (bool) $sign;
+		$result = array();
+		foreach ( $clause as $literal ) {
+			if ( $literal['negated'] !== $sign ) {
+				$opposite = ( 'loggedin' === $literal['rule']['minor'] ) ? 'loggedout' : 'loggedin';
+				$literal  = array(
+					'rule'    => self::rule( 'loggedin', $opposite ),
+					'negated' => $sign,
+				);
+			}
+			$result[] = $literal;
+		}
+
+		return $result;
 	}
 
 	/**
@@ -1103,8 +1419,7 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * Handles a negated expression, and the two De Morgan shapes where every
 	 * branch of an AND/OR is negated. Returns null when the expression is not a
 	 * whole negation, for instance when a negated condition is mixed with a
-	 * positive one: that needs per-rule negation, which the stored format does
-	 * not support.
+	 * positive one: groups_from_tree() deals with that.
 	 *
 	 * @since 1.4.0
 	 *
@@ -1363,18 +1678,8 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 				$node['fn'] . '()'
 			);
 		}
-		if ( 'not' === $node['type'] && isset( $node['child']['type'] ) && 'call' === $node['child']['type'] ) {
-			return sprintf(
-				/* translators: %s: function name being negated. */
-				__( 'This rule mixes a negated condition with positive ones, which cannot be stored yet. Negated: !%s', 'widget-visibility-control' ),
-				$node['child']['fn'] . '()'
-			);
-		}
 		if ( 'urltest' === $node['type'] ) {
 			return __( 'This URL check cannot be translated automatically.', 'widget-visibility-control' );
-		}
-		if ( 'not' === $node['type'] && isset( $node['child']['type'] ) && 'urltest' === $node['child']['type'] ) {
-			return __( 'This rule mixes a negated URL check with positive conditions, which cannot be stored yet.', 'widget-visibility-control' );
 		}
 		return __( 'The shape of this expression cannot be translated automatically.', 'widget-visibility-control' );
 	}
@@ -1383,8 +1688,8 @@ class AyudaWP_WVC_Widget_Logic_Parser {
 	 * Map a function call to a list of rules, or null if unsupported.
 	 *
 	 * Calls that take a list of values, such as `is_page( array( 1, 2 ) )`,
-	 * expand to one rule per value. Whether that expansion can actually be
-	 * stored is decided upstream, in rules_from_tree().
+	 * expand to one rule per value. How that expansion is stored is decided
+	 * upstream, in rules_from_tree() and groups_from_tree().
 	 *
 	 * @since 1.4.0 Returns a list of rules and understands list arguments.
 	 *

@@ -765,27 +765,31 @@ class AyudaWP_WVC_Settings {
 			return __( 'unreadable entry', 'widget-visibility-control' );
 		}
 
-		$rules = array();
-		if ( isset( $conditions['rules'] ) && is_array( $conditions['rules'] ) ) {
-			foreach ( $conditions['rules'] as $rule ) {
-				if ( is_array( $rule ) && isset( $rule['major'] ) && is_string( $rule['major'] ) && isset( $rule['minor'] ) && is_scalar( $rule['minor'] ) ) {
-					$rules[] = array(
-						'major' => $rule['major'],
-						'minor' => (string) $rule['minor'],
-					);
+		$readable = function ( $group ) {
+			$rules = array();
+			if ( isset( $group['rules'] ) && is_array( $group['rules'] ) ) {
+				foreach ( $group['rules'] as $rule ) {
+					if ( is_array( $rule ) && isset( $rule['major'] ) && is_string( $rule['major'] ) && isset( $rule['minor'] ) && is_scalar( $rule['minor'] ) ) {
+						$rules[] = array(
+							'major' => $rule['major'],
+							'minor' => (string) $rule['minor'],
+						);
+					}
 				}
 			}
-		}
 
-		$description = self::describe_rules(
-			array(
-				'action'       => ( isset( $conditions['action'] ) && 'hide' === $conditions['action'] ) ? 'hide' : 'show',
-				'match_all'    => ( isset( $conditions['match_all'] ) && '1' === (string) $conditions['match_all'] ) ? '1' : '0',
-				'rules'        => $rules,
-				'hide_devices' => isset( $conditions['hide_devices'] ) ? $conditions['hide_devices'] : array(),
-			),
-			false
-		);
+			return array(
+				'action'    => AyudaWP_Widget_Conditions::read_action( $group ),
+				'match_all' => AyudaWP_Widget_Conditions::read_match_all( $group ),
+				'rules'     => $rules,
+			);
+		};
+
+		$shown                 = $readable( $conditions );
+		$shown['groups']       = array_map( $readable, AyudaWP_Widget_Conditions::extra_groups( $conditions ) );
+		$shown['hide_devices'] = isset( $conditions['hide_devices'] ) ? $conditions['hide_devices'] : array();
+
+		$description = self::describe_rules( $shown, false );
 
 		if ( ! empty( $conditions['schedule']['action'] ) ) {
 			$schedule_text = __( 'with a time schedule', 'widget-visibility-control' );
@@ -948,6 +952,58 @@ class AyudaWP_WVC_Settings {
 	}
 
 	/**
+	 * Validate and clean one group of rules coming from an uploaded file.
+	 *
+	 * @since 1.7.0 Taken out of sanitize_imported_entry(), for its first group and the extra ones.
+	 *
+	 * @param array $group Raw group, or a whole entry for its first group.
+	 * @return array|null Group with `action`, `rules` and `match_all`, or null when unusable.
+	 */
+	private static function sanitize_imported_group( $group ) {
+		$clean = array(
+			'action'    => AyudaWP_Widget_Conditions::read_action( $group ),
+			'rules'     => array(),
+			'match_all' => AyudaWP_Widget_Conditions::read_match_all( $group ),
+		);
+
+		if ( ! isset( $group['rules'] ) || ! is_array( $group['rules'] ) ) {
+			return $clean;
+		}
+
+		$allowed_majors = self::allowed_majors();
+
+		foreach ( $group['rules'] as $rule ) {
+			if ( ! is_array( $rule ) || ! isset( $rule['major'] ) ) {
+				return null;
+			}
+
+			$major = sanitize_key( $rule['major'] );
+			if ( ! in_array( $major, $allowed_majors, true ) ) {
+				return null;
+			}
+
+			if ( 'url' === $major ) {
+				// Same cleaner as the widget form. A URL rule without a
+				// pattern is not a rule, so the entry is refused.
+				$minor = AyudaWP_Widget_Conditions::sanitize_url_pattern( isset( $rule['minor'] ) ? $rule['minor'] : '' );
+				if ( '' === $minor ) {
+					return null;
+				}
+			} else {
+				$minor = isset( $rule['minor'] ) ? sanitize_text_field( (string) $rule['minor'] ) : '';
+			}
+
+			$clean['rules'][] = array(
+				'major'        => $major,
+				'minor'        => $minor,
+				'has_children' => empty( $rule['has_children'] ) ? '' : '1',
+			);
+		}
+
+		return $clean;
+	}
+
+	/**
 	 * Validate and clean one widget entry coming from an uploaded file.
 	 *
 	 * Everything is rebuilt from scratch instead of trusting the incoming
@@ -963,41 +1019,33 @@ class AyudaWP_WVC_Settings {
 			return null;
 		}
 
-		$clean = array(
-			'action'    => ( isset( $entry['action'] ) && 'hide' === $entry['action'] ) ? 'hide' : 'show',
-			'rules'     => array(),
-			'match_all' => ( isset( $entry['match_all'] ) && '1' === (string) $entry['match_all'] ) ? '1' : '0',
-		);
+		$clean = self::sanitize_imported_group( $entry );
+		if ( null === $clean ) {
+			return null;
+		}
 
-		$allowed_majors = self::allowed_majors();
+		// Extra groups of rules (1.7.0). Each one narrows down where the widget
+		// is shown, so an entry with one that cannot be read is refused whole:
+		// without it the widget would be seen where it should not.
+		if ( isset( $entry['groups'] ) ) {
+			if ( ! is_array( $entry['groups'] ) ) {
+				return null;
+			}
 
-		if ( isset( $entry['rules'] ) && is_array( $entry['rules'] ) ) {
-			foreach ( $entry['rules'] as $rule ) {
-				if ( ! is_array( $rule ) || ! isset( $rule['major'] ) ) {
+			$groups = array();
+			foreach ( $entry['groups'] as $group ) {
+				$group = is_array( $group ) ? self::sanitize_imported_group( $group ) : null;
+				if ( null === $group ) {
 					return null;
 				}
-
-				$major = sanitize_key( $rule['major'] );
-				if ( ! in_array( $major, $allowed_majors, true ) ) {
-					return null;
+				if ( array() !== $group['rules'] ) {
+					$groups[] = $group;
 				}
+			}
 
-				if ( 'url' === $major ) {
-					// Same cleaner as the widget form. A URL rule without a
-					// pattern is not a rule, so the entry is refused.
-					$minor = AyudaWP_Widget_Conditions::sanitize_url_pattern( isset( $rule['minor'] ) ? $rule['minor'] : '' );
-					if ( '' === $minor ) {
-						return null;
-					}
-				} else {
-					$minor = isset( $rule['minor'] ) ? sanitize_text_field( (string) $rule['minor'] ) : '';
-				}
-
-				$clean['rules'][] = array(
-					'major'        => $major,
-					'minor'        => $minor,
-					'has_children' => empty( $rule['has_children'] ) ? '' : '1',
-				);
+			if ( array() !== $groups ) {
+				$clean['groups'] = $groups;
+				$clean           = AyudaWP_Widget_Conditions::promote_first_group( $clean );
 			}
 		}
 
@@ -1405,20 +1453,12 @@ class AyudaWP_WVC_Settings {
 	 * @return string
 	 */
 	private static function describe_rules( $parse, $from_widget_logic = true ) {
-		$action_label = 'show' === $parse['action']
-			? __( 'Show if', 'widget-visibility-control' )
-			: __( 'Hide if', 'widget-visibility-control' );
-
-		$connector_label = '1' === $parse['match_all']
-			? __( 'AND', 'widget-visibility-control' )
-			: __( 'OR', 'widget-visibility-control' );
-
-		$pieces = array();
-		foreach ( $parse['rules'] as $rule ) {
-			$pieces[] = self::describe_rule( $rule );
+		$pieces = array( self::describe_group( $parse ) );
+		foreach ( AyudaWP_Widget_Conditions::extra_groups( $parse ) as $group ) {
+			$pieces[] = self::describe_group( $group );
 		}
 
-		$description = empty( $pieces ) ? '' : $action_label . ': ' . implode( ' ' . $connector_label . ' ', $pieces );
+		$description = implode( ' · ' . _x( 'and also', 'Between two groups of rules', 'widget-visibility-control' ) . ' · ', array_filter( $pieces ) );
 
 		// Devices to hide on, from wp_is_mobile() (1.6.0). It is not the same
 		// test, and the person importing has to know: Widget Logic asked the
@@ -1447,6 +1487,34 @@ class AyudaWP_WVC_Settings {
 		}
 
 		return $description;
+	}
+
+	/**
+	 * Describe one group of rules, such as "Show if: front page OR blog page".
+	 *
+	 * @since 1.7.0 Taken out of describe_rules().
+	 * @param array $group Group with action, match_all and rules.
+	 * @return string Empty when it has no rules.
+	 */
+	private static function describe_group( $group ) {
+		$pieces = array();
+		foreach ( $group['rules'] as $rule ) {
+			$pieces[] = self::describe_rule( $rule );
+		}
+
+		if ( empty( $pieces ) ) {
+			return '';
+		}
+
+		$action_label = 'show' === $group['action']
+			? __( 'Show if', 'widget-visibility-control' )
+			: __( 'Hide if', 'widget-visibility-control' );
+
+		$connector_label = '1' === $group['match_all']
+			? __( 'AND', 'widget-visibility-control' )
+			: __( 'OR', 'widget-visibility-control' );
+
+		return $action_label . ': ' . implode( ' ' . $connector_label . ' ', $pieces );
 	}
 
 	/**
